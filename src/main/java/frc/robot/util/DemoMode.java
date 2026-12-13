@@ -25,6 +25,10 @@ public final class DemoMode {
         return isEnabled() ? kSpeedScalar : 1.0;
     }
 
+    public static boolean isShooterArmed() {
+        return shooterArmed;
+    }
+
     /** Shooting is allowed when demo mode is off, or the driver has armed the shooter. */
     public static boolean canShoot() {
         return !isEnabled() || shooterArmed;

@@ -65,11 +65,22 @@ public class TagTargetTracker {
         Logger.recordOutput("DemoTarget/HasTarget", hasTarget());
         Logger.recordOutput("DemoTarget/TagId", wanted);
         getTarget().ifPresent(t -> Logger.recordOutput("DemoTarget/Point", t));
+        Logger.recordOutput("DemoTarget/AgeSeconds", Timer.getFPGATimestamp() - lastSeenSeconds);
+        if (tagPoint != null) {
+            Logger.recordOutput(
+                    "DemoTarget/DistanceMeters",
+                    robotPose.get().getTranslation().getDistance(tagPoint.toTranslation2d()));
+        }
     }
 
     /** True while a sighting of the chosen tag is recent enough to shoot at. */
     public boolean hasTarget() {
         return tagPoint != null && Timer.getFPGATimestamp() - lastSeenSeconds <= kHoldSeconds;
+    }
+
+    /** True if the chosen tag was actually in view within the last {@code seconds}. */
+    public boolean seenWithin(double seconds) {
+        return Timer.getFPGATimestamp() - lastSeenSeconds <= seconds;
     }
 
     /** The point to shoot at (the tag position raised to the can opening), if there is one. */

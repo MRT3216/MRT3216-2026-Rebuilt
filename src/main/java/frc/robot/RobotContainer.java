@@ -17,6 +17,7 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.net.WebServer;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.GenericHID.RumbleType;
+import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
@@ -235,6 +236,15 @@ public class RobotContainer {
 
     // endregion
 
+    /** Rumble the driver controller for the given time (needs no subsystem). */
+    private Command rumbleDriver(double seconds) {
+        return Commands.runEnd(
+                        () -> driverController.setRumble(RumbleType.kBothRumble, 1.0),
+                        () -> driverController.setRumble(RumbleType.kBothRumble, 0.0))
+                .withTimeout(seconds)
+                .ignoringDisable(true);
+    }
+
     /** Fallback shot target when no demo tag has been seen: the alliance hub. */
     private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
@@ -339,12 +349,33 @@ public class RobotContainer {
                         3,
                         ShootingLookupTable.Mode.HUB,
                         () -> currentShootMode));
-        tagShot
-                .onTrue(ledSubsystem.setAimLockLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setAimLockLEDCommand(() -> false));
 
         // Right bumper: fixed-speed shot for when no tag is in view (still needs armed).
-        driverController.rightBumper().and(shooterArmed).whileTrue(shooterSystem.shoot());
+        Trigger manualShot = driverController.rightBumper().and(shooterArmed);
+        manualShot.whileTrue(shooterSystem.shoot());
+
+        // LEDs: show armed state, tag in view, aiming, manual shot and low battery.
+        ledSubsystem.setDemoPatternSupplier(
+                () ->
+                        DemoLedPattern.resolve(
+                                RobotController.getBatteryVoltage() > 0.0
+                                        && RobotController.getBatteryVoltage()
+                                                <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
+                                manualShot.getAsBoolean(),
+                                tagShot.getAsBoolean(),
+                                DemoMode.canShoot(),
+                                tagTarget.seenWithin(0.5)));
+
+        // Rumble: short buzz when the tag is first seen, double buzz when aiming starts, long buzz
+        // when armed and the held tag has not been seen for 2 s (the target point is going stale).
+        new Trigger(() -> tagTarget.seenWithin(0.5))
+                .and(RobotModeTriggers.teleop())
+                .onTrue(rumbleDriver(0.2));
+        tagShot.onTrue(
+                Commands.sequence(rumbleDriver(0.15), Commands.waitSeconds(0.1), rumbleDriver(0.15)));
+        new Trigger(() -> DemoMode.canShoot() && tagTarget.hasTarget() && !tagTarget.seenWithin(2.0))
+                .and(RobotModeTriggers.teleop())
+                .onTrue(rumbleDriver(0.8));
 
         driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
         driverController.leftBumper().whileTrue(intakeSystem.dutyCycleEject());

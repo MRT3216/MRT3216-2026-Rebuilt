@@ -43,7 +43,13 @@ public final class ProfiledMechanismController {
      * @param kP proportional gain on position error (V per rot)
      * @param kD derivative gain on velocity error (V per rot/s)
      */
-    public record Gains(double kS, double kV, double kA, double kG, double kP, double kD) {}
+    public record Gains(double kS, double kV, double kA, double kG, double kP, double kD) {
+        public Gains {
+            if (!allFinite(kS, kV, kA, kG, kP, kD)) {
+                throw new IllegalArgumentException("gains must be finite");
+            }
+        }
+    }
 
     /**
      * Limits and tolerances, in mechanism rotations and volts.
@@ -71,6 +77,18 @@ public final class ProfiledMechanismController {
             double resyncError,
             double gravityZero) {
         public Limits {
+            if (!allFinite(
+                    maxVelocity,
+                    maxAcceleration,
+                    maxVolts,
+                    minPosition,
+                    maxPosition,
+                    tolerance,
+                    staticDeadband,
+                    resyncError,
+                    gravityZero)) {
+                throw new IllegalArgumentException("limits must be finite");
+            }
             if (maxVelocity <= 0 || maxAcceleration <= 0) {
                 throw new IllegalArgumentException("maxVelocity and maxAcceleration must be > 0");
             }
@@ -146,8 +164,8 @@ public final class ProfiledMechanismController {
      * @param volts the new clamp (V), must be positive
      */
     public void setMaxVolts(double volts) {
-        if (volts <= 0) {
-            throw new IllegalArgumentException("volts must be > 0");
+        if (!Double.isFinite(volts) || volts <= 0) {
+            throw new IllegalArgumentException("volts must be finite and > 0");
         }
         maxVolts = Math.min(volts, limits.maxVolts());
     }
@@ -188,8 +206,16 @@ public final class ProfiledMechanismController {
             double goalPosition,
             double goalVelocity,
             double dtSeconds) {
-        if (dtSeconds <= 0) {
-            throw new IllegalArgumentException("dtSeconds must be > 0");
+        if (!Double.isFinite(dtSeconds) || dtSeconds <= 0) {
+            throw new IllegalArgumentException("dtSeconds must be finite and > 0");
+        }
+
+        // A bad sample (NaN or infinite, e.g. a dropped encoder frame) must never reach the motor or
+        // the stored profile: output 0 V, forget the reference, and restart from the next good
+        // measurement.
+        if (!allFinite(measuredPosition, measuredVelocity, goalPosition, goalVelocity)) {
+            initialized = false;
+            return new Output(0.0, Double.NaN, Double.NaN, 0.0, 0.0, 0.0, 0.0, false);
         }
 
         double clampedGoal =
@@ -232,10 +258,11 @@ public final class ProfiledMechanismController {
 
         double volts = MathUtil.clamp(feedforward + feedback, -maxVolts, maxVolts);
 
-        // Past a travel limit, never push further out. Output back toward the inside is allowed.
-        if (measuredPosition > limits.maxPosition()) {
+        // At or past a travel limit, never push further out. Output back toward the inside is
+        // allowed.
+        if (measuredPosition >= limits.maxPosition()) {
             volts = Math.min(volts, 0.0);
-        } else if (measuredPosition < limits.minPosition()) {
+        } else if (measuredPosition <= limits.minPosition()) {
             volts = Math.max(volts, 0.0);
         }
 
@@ -254,6 +281,15 @@ public final class ProfiledMechanismController {
                 feedforward,
                 feedback,
                 atGoal);
+    }
+
+    private static boolean allFinite(double... values) {
+        for (double value : values) {
+            if (!Double.isFinite(value)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

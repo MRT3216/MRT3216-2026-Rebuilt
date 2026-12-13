@@ -193,6 +193,53 @@ class ProfiledMechanismControllerTest {
     }
 
     @Test
+    void neverPushesOutwardAtExactlyALimit() {
+        var limits = turretLimits(12);
+        var controller =
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        controller.reset(limits.maxPosition(), 0.5);
+        Output out = controller.calculate(limits.maxPosition(), 0.5, limits.maxPosition(), kDt);
+        assertTrue(out.volts() <= 0.0, "outward at max: " + out.volts());
+        controller.reset(limits.minPosition(), -0.5);
+        out = controller.calculate(limits.minPosition(), -0.5, limits.minPosition(), kDt);
+        assertTrue(out.volts() >= 0.0, "outward at min: " + out.volts());
+    }
+
+    @Test
+    void nonFiniteSamplesGiveZeroVoltsAndRestartFromTheNextGoodOne() {
+        var controller =
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), turretLimits(12));
+        controller.reset(0, 0);
+        for (int i = 0; i < 10; i++) {
+            controller.calculate(0, 0, 90.0 * kDegree, kDt);
+        }
+        double[] bad = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (double b : bad) {
+            assertEquals(0.0, controller.calculate(b, 0, 90.0 * kDegree, kDt).volts());
+            assertEquals(0.0, controller.calculate(0, b, 90.0 * kDegree, kDt).volts());
+            assertEquals(0.0, controller.calculate(0, 0, b, kDt).volts());
+            assertEquals(0.0, controller.calculate(0, 0, 90.0 * kDegree, b, kDt).volts());
+        }
+        // Next good sample restarts the profile from the measurement, not the old reference.
+        Output out = controller.calculate(10.0 * kDegree, 0, 90.0 * kDegree, kDt);
+        assertTrue(Double.isFinite(out.volts()));
+        assertTrue(Math.abs(out.referencePosition() - 10.0 * kDegree) < 1.0 * kDegree);
+    }
+
+    @Test
+    void rejectsNonFiniteSettings() {
+        var controller =
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), turretLimits(12));
+        assertThrows(IllegalArgumentException.class, () -> controller.calculate(0, 0, 0, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> controller.calculate(0, 0, 0, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> controller.setMaxVolts(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new Gains(Double.NaN, 0, 0, 0, 0, 0));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new Limits(1, 1, Double.POSITIVE_INFINITY, -1, 1, 0.01, 0.01, 0.1, 0));
+    }
+
+    @Test
     void blockedMechanismRestartsTheProfileInsteadOfWindingUp() {
         var limits = turretLimits(12);
         var controller =

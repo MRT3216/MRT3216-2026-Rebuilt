@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 
 class DemoLedPatternTest {
-    // resolve(lowBattery, manualShot, aiming, true, demoGateOn, armed)
+    // resolve(lowBattery, manualShot, aiming, demoGateOn, armed, tagSeen)
 
     @Test
     void disarmedIsRedWithOptionalTagOverlay() {

@@ -24,4 +24,25 @@ public final class AbsoluteAngle {
         }
         return relative - Math.floor(relative + 0.5);
     }
+
+    /**
+     * True when a raw reading is usable for seeding: finite, inside the encoder's 0-1 range, and the
+     * resulting angle lies within the mechanism's possible travel. A reading that fails this must
+     * not become the position that software limits rely on.
+     *
+     * @param rawRotations encoder reading
+     * @param angleRotations the angle {@link #centered} made from it
+     * @param minRotations lowest possible mechanism angle (hard stop, minus margin)
+     * @param maxRotations highest possible mechanism angle (hard stop, plus margin)
+     * @return whether the reading can be trusted
+     */
+    public static boolean isPlausible(
+            double rawRotations, double angleRotations, double minRotations, double maxRotations) {
+        return Double.isFinite(rawRotations)
+                && rawRotations >= 0.0
+                && rawRotations <= 1.0
+                && Double.isFinite(angleRotations)
+                && angleRotations >= minRotations
+                && angleRotations <= maxRotations;
+    }
 }

@@ -1,6 +1,8 @@
 package frc.robot.util.control;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -40,5 +42,22 @@ class AbsoluteAngleTest {
             double angle = AbsoluteAngle.centered(raw, kZero, false);
             assertEquals(true, angle >= -0.5 && angle < 0.5);
         }
+    }
+
+    @Test
+    void plausibilityRejectsBadAndOutOfTravelReadings() {
+        double min = -25.0 * kDeg;
+        double max = 139.0 * kDeg;
+        double good = (kZero + 60.0 * kDeg) % 1.0;
+        assertTrue(
+                AbsoluteAngle.isPlausible(good, AbsoluteAngle.centered(good, kZero, false), min, max));
+        assertFalse(AbsoluteAngle.isPlausible(Double.NaN, 0.0, min, max));
+        assertFalse(AbsoluteAngle.isPlausible(1.5, 0.0, min, max));
+        assertFalse(AbsoluteAngle.isPlausible(-0.1, 0.0, min, max));
+        // 180 deg from deployed is outside the arm's travel.
+        double opposite = (kZero + 0.5) % 1.0;
+        assertFalse(
+                AbsoluteAngle.isPlausible(
+                        opposite, AbsoluteAngle.centered(opposite, kZero, false), min, max));
     }
 }

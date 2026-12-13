@@ -87,6 +87,8 @@ public class IntakePivotSubsystem extends SubsystemBase {
         public double absoluteRawRotations = 0.0;
         /** Through-bore reading as an arm angle, rollover moved half a turn from deployed. */
         public Angle absoluteAngle = Degrees.of(0);
+        /** True when the through-bore reading is finite and inside the arm's possible travel. */
+        public boolean absoluteValid = false;
     }
 
     private final IntakePivotInputsAutoLogged intakePivotInputs = new IntakePivotInputsAutoLogged();
@@ -142,6 +144,19 @@ public class IntakePivotSubsystem extends SubsystemBase {
 
     private static final double kLoopSeconds = 0.02;
 
+    /**
+     * Possible arm travel (hard stops plus 5 deg). A through-bore reading outside it is not trusted.
+     */
+    private static final Angle kPlausibleMin = Pivot.kHardLimitMin.minus(Degrees.of(5));
+
+    private static final Angle kPlausibleMax = Pivot.kHardLimitMax.plus(Degrees.of(5));
+
+    /**
+     * True once the motor encoder has been seeded from a plausible through-bore reading. Profiled
+     * output is 0 V until then, so software limits never act on a guessed position.
+     */
+    private boolean positionTrusted = false;
+
     // endregion
 
     // region Constructor
@@ -184,13 +199,16 @@ public class IntakePivotSubsystem extends SubsystemBase {
 
         // Profiled mode trusts the through-bore, not the 90 deg boot guess above.
         // (Sim has no through-bore, so it keeps the YAMS starting position.)
-        if (Pivot.kUseProfiledControl && RobotBase.isReal()) {
-            seedEncoder(
-                    Rotations.of(
-                            AbsoluteAngle.centered(
-                                    absoluteEncoder.getPosition(),
-                                    Pivot.kAbsoluteZeroRotations,
-                                    Pivot.kAbsoluteEncoderInverted)));
+        if (Pivot.kUseProfiledControl) {
+            if (RobotBase.isReal()) {
+                double raw = absoluteEncoder.getPosition();
+                trySeed(
+                        raw,
+                        AbsoluteAngle.centered(
+                                raw, Pivot.kAbsoluteZeroRotations, Pivot.kAbsoluteEncoderInverted));
+            } else {
+                positionTrusted = true; // sim starts at the known YAMS starting position
+            }
         }
     }
 
@@ -215,6 +233,12 @@ public class IntakePivotSubsystem extends SubsystemBase {
                                 intakePivotInputs.absoluteRawRotations,
                                 Pivot.kAbsoluteZeroRotations,
                                 Pivot.kAbsoluteEncoderInverted));
+        intakePivotInputs.absoluteValid =
+                AbsoluteAngle.isPlausible(
+                        intakePivotInputs.absoluteRawRotations,
+                        intakePivotInputs.absoluteAngle.in(Rotations),
+                        kPlausibleMin.in(Rotations),
+                        kPlausibleMax.in(Rotations));
         Logger.recordOutput(
                 "Mechanisms/IntakePivotIsMoving",
                 Math.abs(intakePivotInputs.velocity.in(DegreesPerSecond)) > 2.0);
@@ -234,17 +258,38 @@ public class IntakePivotSubsystem extends SubsystemBase {
                 && RobotBase.isReal()
                 && DriverStation.isDisabled()
                 && Math.abs(intakePivotInputs.velocity.in(DegreesPerSecond)) < 1.0
-                && Math.abs(
-                                intakePivotInputs.absoluteAngle.in(Degrees)
-                                        - intakePivotInputs.angle.in(Degrees))
-                        > 1.0) {
-            seedEncoder(intakePivotInputs.absoluteAngle);
+                && (!positionTrusted
+                        || Math.abs(
+                                        intakePivotInputs.absoluteAngle.in(Degrees)
+                                                - intakePivotInputs.angle.in(Degrees))
+                                > 1.0)) {
+            trySeed(
+                    intakePivotInputs.absoluteRawRotations,
+                    intakePivotInputs.absoluteAngle.in(Rotations));
         }
+        Logger.recordOutput("Intake/Pivot/Profiled/PositionTrusted", positionTrusted);
     }
 
-    private void seedEncoder(Angle absolute) {
-        smartMotor.setEncoderPosition(absolute);
-        Logger.recordOutput("Intake/Pivot/Profiled/SeededDeg", absolute.in(Degrees));
+    /** Seed the motor encoder from the through-bore, only if the reading is plausible. */
+    private void trySeed(double rawRotations, double angleRotations) {
+        boolean plausible =
+                AbsoluteAngle.isPlausible(
+                        rawRotations,
+                        angleRotations,
+                        kPlausibleMin.in(Rotations),
+                        kPlausibleMax.in(Rotations));
+        Logger.recordOutput("Intake/Pivot/Profiled/SeedRejected", !plausible);
+        if (!plausible) {
+            return;
+        }
+        smartMotor.setEncoderPosition(Rotations.of(angleRotations));
+        positionTrusted = true;
+        Logger.recordOutput("Intake/Pivot/Profiled/SeededDeg", angleRotations * 360.0);
+    }
+
+    /** Zero output; used when a profiled command ends or is interrupted. */
+    private void stopOutput() {
+        smartMotor.setVoltage(Volts.of(0));
     }
 
     @Override
@@ -321,6 +366,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
     public Command profiledHold(Angle angle) {
         double goal = angle.in(Rotations);
         return startRun(this::resetProfile, () -> driveProfiled(goal, 0.0))
+                .finallyDo(this::stopOutput)
                 .withName("IntakePivot.ProfiledHold");
     }
 
@@ -366,6 +412,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
                             Logger.recordOutput("Intake/Pivot/Sweep/Finished", sweep.isFinished());
                             driveProfiled(goal.position(), goal.velocity());
                         })
+                .finallyDo(this::stopOutput)
                 .withName("IntakePivot.FeedSweep");
     }
 
@@ -381,6 +428,13 @@ public class IntakePivotSubsystem extends SubsystemBase {
     }
 
     private void driveProfiled(double goalRotations, double goalVelocity) {
+        if (!positionTrusted) {
+            // No trusted position yet: no output, and restart the profile once there is one.
+            stopOutput();
+            resetProfile();
+            Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
+            return;
+        }
         double position = intakePivotInputs.angle.in(Rotations);
         ProfiledMechanismController.Output out =
                 profiled.calculate(

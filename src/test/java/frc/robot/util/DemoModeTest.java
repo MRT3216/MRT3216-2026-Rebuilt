@@ -29,10 +29,10 @@ class DemoModeTest {
 
     @Test
     void disableResetDisarms() {
-        // Robot.disabledInit() calls setArmed(false); an armed shooter must not survive it.
+        // Robot.disabledInit() calls onDisable(); an armed shooter must not survive it.
         DemoMode.setArmed(true);
         assertTrue(DemoMode.canShoot());
-        DemoMode.setArmed(false);
+        DemoMode.onDisable();
         assertFalse(DemoMode.canShoot());
     }
 

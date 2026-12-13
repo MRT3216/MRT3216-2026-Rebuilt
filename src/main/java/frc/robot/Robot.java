@@ -147,8 +147,6 @@ public class Robot extends LoggedRobot {
 
         // Reset alert timers
         disabledTimer.restart();
-        // Demo safety: the shooter must be re-armed after every disable.
-        DemoMode.setArmed(false);
 
         // Instantiate our RobotContainer. This will perform all our button bindings,
         // and put our autonomous chooser on the dashboard.
@@ -240,6 +238,8 @@ public class Robot extends LoggedRobot {
     @Override
     public void disabledInit() {
         disabledTimer.restart();
+        // Demo safety: the shooter must be re-armed after every disable.
+        DemoMode.onDisable();
         Elastic.selectTab("Disabled");
     }
 

@@ -34,6 +34,11 @@ public final class DemoMode {
         setArmed(!shooterArmed);
     }
 
+    /** Called from {@code Robot.disabledInit()}: every disable drops the arm. */
+    public static void onDisable() {
+        setArmed(false);
+    }
+
     public static void setArmed(boolean armed) {
         shooterArmed = armed;
         Logger.recordOutput("Demo/ShooterArmed", armed);

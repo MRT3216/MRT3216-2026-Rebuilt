@@ -36,6 +36,13 @@ public class Vision extends SubsystemBase {
     private final List<Pose3d> allTagPoses = new ArrayList<>();
     private final List<Pose3d> allRobotPosesAccepted = new ArrayList<>();
 
+    private TagTargetTracker tagTracker = null;
+
+    /** Optional: feeds every camera's tag sightings to the demo tag target tracker. */
+    public void setTagTracker(TagTargetTracker tracker) {
+        this.tagTracker = tracker;
+    }
+
     public Vision(VisionConsumer consumer, VisionIO... io) {
         this.consumer = consumer;
         this.io = io;
@@ -107,6 +114,7 @@ public class Vision extends SubsystemBase {
         for (int i = 0; i < io.length; i++) {
             io[i].updateInputs(inputs[i]);
             Logger.processInputs("Vision/Camera" + Integer.toString(i), inputs[i]);
+            if (tagTracker != null) tagTracker.update(inputs[i].tagObservations);
         }
 
         // Reuse pre-allocated lists — clear instead of allocating new ones each cycle.

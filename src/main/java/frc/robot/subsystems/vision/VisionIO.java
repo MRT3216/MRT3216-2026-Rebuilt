@@ -9,6 +9,7 @@ package frc.robot.subsystems.vision;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Transform3d;
 import org.littletonrobotics.junction.AutoLog;
 
 public interface VisionIO {
@@ -19,10 +20,14 @@ public interface VisionIO {
                 new TargetObservation(Rotation2d.kZero, Rotation2d.kZero);
         public PoseObservation[] poseObservations = new PoseObservation[0];
         public int[] tagIds = new int[0];
+        public TagObservation[] tagObservations = new TagObservation[0];
     }
 
     /** Represents the angle to a simple target, not used for pose estimation. */
     public static record TargetObservation(Rotation2d tx, Rotation2d ty) {}
+
+    /** One AprilTag sighting: where the tag is relative to the robot (not used for pose estimation). */
+    public static record TagObservation(int id, double timestamp, Transform3d robotToTag) {}
 
     /** Represents a robot pose sample used for pose estimation. */
     public static record PoseObservation(

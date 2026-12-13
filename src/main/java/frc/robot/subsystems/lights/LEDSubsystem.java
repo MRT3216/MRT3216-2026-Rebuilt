@@ -15,6 +15,7 @@ import frc.robot.constants.Constants.LEDsConstants;
 import frc.robot.constants.RobotMap.LEDs;
 import frc.robot.util.HubShiftUtil;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.mechanism.LoggedMechanism2d;
 import org.littletonrobotics.junction.mechanism.LoggedMechanismLigament2d;
@@ -57,6 +58,9 @@ public class LEDSubsystem extends SubsystemBase {
     private boolean aimLock = false;
 
     private boolean defenceMode = false;
+
+    /** Supplies the demo-bot pattern in teleop; null falls back to the team wave. */
+    private Supplier<DemoLedPattern> demoPattern = null;
 
     // endregion
 
@@ -137,19 +141,14 @@ public class LEDSubsystem extends SubsystemBase {
             wave(Color.kDarkOrange, Color.kCyan, WAVE_FAST_CYCLE_LENGTH, WAVE_FAST_DURATION);
         } else {
             // ── Teleop ──────────────────────────────────────────────────────
-            // Command-driven overrides (defenceMode > intaking > aimLock) take priority,
-            // then shift-aware patterns fill the gaps.
-            // if (defenceMode) {
-            // strobe(Color.kRed, Color.kBlue, STROBE_DEFENCE_DURATION);
-            // } else if (intaking) {
-            // strobe(Color.kPurple, STROBE_FAST_DURATION);
-            // } else if (aimLock) {
-            // applyShiftPattern();
-            // applyOverlayAlternate(Color.kGreen, 5);
-            // } else {
-            // applyShiftPattern();
-            // }
-            wave(Color.kCyan, Color.kDarkOrange, WAVE_ALLIANCE_CYCLE_LENGTH, WAVE_ALLIANCE_DURATION);
+            // Defence mode (X held) overrides everything; otherwise show the demo state.
+            if (defenceMode) {
+                strobe(Color.kRed, Color.kBlue, STROBE_DEFENCE_DURATION);
+            } else if (demoPattern != null) {
+                renderDemoPattern(demoPattern.get());
+            } else {
+                wave(Color.kCyan, Color.kDarkOrange, WAVE_ALLIANCE_CYCLE_LENGTH, WAVE_ALLIANCE_DURATION);
+            }
         }
 
         // Push the buffer to the LED strip.
@@ -171,6 +170,11 @@ public class LEDSubsystem extends SubsystemBase {
     // endregion
 
     // region Public API
+
+    /** Set where the demo-bot LED pattern comes from (armed, tag, shooting, battery). */
+    public void setDemoPatternSupplier(Supplier<DemoLedPattern> supplier) {
+        this.demoPattern = supplier;
+    }
 
     /** Command to set the intaking LED flag. */
     public Command setIntakingLEDCommand(BooleanSupplier on) {
@@ -224,6 +228,29 @@ public class LEDSubsystem extends SubsystemBase {
         } else {
             // Not our shift — dim alliance color.
             setColor(dim(allianceColor, 0.25));
+        }
+    }
+
+    private void renderDemoPattern(DemoLedPattern pattern) {
+        Logger.recordOutput("LED/DemoPattern", pattern.name());
+        switch (pattern) {
+            case LOW_BATTERY -> strobe(Color.kDarkOrange, 0.25);
+            case MANUAL_SHOT -> strobe(Color.kWhite, 0.2);
+            case AIMING -> setColor(Color.kGreen);
+            case ARMED -> setColor(Color.kOrange);
+            case ARMED_TAG -> {
+                setColor(Color.kOrange);
+                applyOverlayAlternate(Color.kBlue, 5);
+            }
+            case DISARMED_TAG -> {
+                setColor(dim(Color.kRed, 0.4));
+                applyOverlayAlternate(Color.kBlue, 5);
+            }
+            case DISARMED -> {
+                // Slow "breathing" red so a disarmed robot is obvious but not glaring.
+                double breath = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(Timer.getFPGATimestamp() * 2.0));
+                setColor(dim(Color.kRed, breath));
+            }
         }
     }
 

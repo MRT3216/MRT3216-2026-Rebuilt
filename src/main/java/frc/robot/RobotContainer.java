@@ -325,9 +325,8 @@ public class RobotContainer {
     private void configureRealButtonBindings() {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot);
 
-        // Back toggles the armed state; disabling the robot always disarms.
+        // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
         driverController.back().onTrue(Commands.runOnce(DemoMode::toggleArmed));
-        RobotModeTriggers.disabled().onTrue(Commands.runOnce(() -> DemoMode.setArmed(false)));
 
         // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
         // sighting, so it never shoots blind. The drive default also turns toward the same target.

@@ -27,6 +27,7 @@ import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.RobotType;
 import frc.robot.util.BatteryLogger;
 import frc.robot.util.CanDiagnostics;
+import frc.robot.util.DemoMode;
 import frc.robot.util.Elastic;
 import frc.robot.util.Elastic.Notification;
 import frc.robot.util.Elastic.NotificationLevel;
@@ -146,6 +147,8 @@ public class Robot extends LoggedRobot {
 
         // Reset alert timers
         disabledTimer.restart();
+        // Demo safety: the shooter must be re-armed after every disable.
+        DemoMode.setArmed(false);
 
         // Instantiate our RobotContainer. This will perform all our button bindings,
         // and put our autonomous chooser on the dashboard.

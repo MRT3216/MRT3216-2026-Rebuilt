@@ -33,6 +33,7 @@ import frc.robot.subsystems.drive.GyroIOPigeon2;
 import frc.robot.subsystems.drive.ModuleIO;
 import frc.robot.subsystems.drive.ModuleIOSim;
 import frc.robot.subsystems.drive.ModuleIOTalonFX;
+import frc.robot.subsystems.intake.IntakeConstants;
 import frc.robot.subsystems.intake.IntakePivotSubsystem;
 import frc.robot.subsystems.intake.IntakeRollersSubsystem;
 import frc.robot.subsystems.lights.*;
@@ -323,6 +324,16 @@ public class RobotContainer {
         // SIM). Use the controller "start()" binding here intentionally — if you prefer
         // Back change the binding to driverController.back().
         driverController.start().onTrue(resetGyroZeroCommand());
+
+        // Automatic feed sweep: once balls start feeding to the shooter with the intake down, the arm
+        // rises slowly to stowed (pausing whenever feeding pauses) to push the last balls into the
+        // spindexer. Only with profiled pivot control on.
+        new Trigger(
+                        () ->
+                                IntakeConstants.Pivot.kUseProfiledControl
+                                        && spindexerSubsystem.isFeeding()
+                                        && intakeSystem.getState() == IntakeSystem.IntakeStates.Deployed)
+                .onTrue(intakeSystem.feedSweep(spindexerSubsystem::isFeeding));
     }
 
     /**
@@ -377,14 +388,14 @@ public class RobotContainer {
                 .and(RobotModeTriggers.teleop())
                 .onTrue(rumbleDriver(0.8));
 
-        driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
-        driverController.leftBumper().whileTrue(intakeSystem.dutyCycleEject());
+        driverController.leftTrigger().whileTrue(intakeSystem.runIntake());
+        driverController.leftBumper().whileTrue(intakeSystem.runEject());
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
         driverController
                 .a()
-                .whileTrue(intakeSystem.dutyCycleAgitate())
-                .onFalse(intakeSystem.dutyCycleDeploy());
+                .whileTrue(intakeSystem.runAgitate())
+                .onFalse(intakeSystem.runDeploy());
 
         // B: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
@@ -448,7 +459,7 @@ public class RobotContainer {
         // ── Driver: intake ──────────────────────────────────────────────
 
         // Left trigger: hold to intake (deploy arm + run rollers).
-        driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
+        driverController.leftTrigger().whileTrue(intakeSystem.runIntake());
 
         // D-pad down: snap turret to max travel limit (130°) for verifying
         // asymmetric range. Releases fall back to Turret_DefaultStow (0°).
@@ -469,8 +480,8 @@ public class RobotContainer {
         // On release, reset state and redeploy so intake resumes immediately.
         driverController
                 .a()
-                .whileTrue(intakeSystem.dutyCycleAgitate())
-                .onFalse(intakeSystem.dutyCycleDeploy());
+                .whileTrue(intakeSystem.runAgitate())
+                .onFalse(intakeSystem.runDeploy());
 
         // B button: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
@@ -482,10 +493,10 @@ public class RobotContainer {
         // ── Operator: intake ───────────────────────────────────────────
 
         // Right trigger: hold to intake (deploy arm + run rollers).
-        operatorController.rightTrigger().whileTrue(intakeSystem.dutyCycleIntake());
+        operatorController.rightTrigger().whileTrue(intakeSystem.runIntake());
 
         // Left trigger: hold to reverse intake (eject balls).
-        operatorController.leftTrigger().whileTrue(intakeSystem.dutyCycleEject());
+        operatorController.leftTrigger().whileTrue(intakeSystem.runEject());
 
         // ── Driver: shoot-mode toggle ───────────────────────────────────
 

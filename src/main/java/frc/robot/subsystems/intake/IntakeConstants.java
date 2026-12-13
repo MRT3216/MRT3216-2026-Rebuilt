@@ -7,6 +7,7 @@ import static edu.wpi.first.units.Units.DegreesPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Inches;
 import static edu.wpi.first.units.Units.Pounds;
 import static edu.wpi.first.units.Units.RPM;
+import static edu.wpi.first.units.Units.Rotations;
 
 import edu.wpi.first.math.controller.ArmFeedforward;
 import edu.wpi.first.math.controller.SimpleMotorFeedforward;
@@ -141,5 +142,57 @@ public final class IntakeConstants {
         public static final Angle kStowedAngle = Degrees.of(125);
         public static final Angle kDeployedAngle = Degrees.of(0);
         public static final Angle kTolerance = Degrees.of(1);
+
+        // ---------------------------------------------------------------------
+        // Profiled control (roboRIO profile + feedforward, see ProfiledMechanismController).
+        // Everything below is in volts and arm rotations. OFF until the bench test in
+        // docs/MotionProfiling.md passes; with it off the duty-cycle commands run as before.
+        // ---------------------------------------------------------------------
+
+        /** Master switch for profiled deploy, stow and feed sweep. */
+        public static final boolean kUseProfiledControl = false;
+
+        /** Raw through-bore reading (0-1 rot) at the deploy stop; same mark as kEncoderZeroOffset. */
+        public static final double kAbsoluteZeroRotations = kEncoderZeroOffset.in(Rotations);
+
+        /** Set true if the through-bore counts down as the arm rises. Check on the bench. */
+        public static final boolean kAbsoluteEncoderInverted = false;
+
+        /** Arm angle at which the arm is horizontal (for kG). Measure at the robot. */
+        public static final Angle kHorizontalAngle = Degrees.of(0);
+
+        // Gains (V, V per rot/s, V per rot/s^2, V per rot). kS and kG are last season's measured
+        // values. kV is 2x NEO Vortex free speed through 30:1 (12 V / 3.77 rot/s); kA is estimated
+        // from a 6.4 lb, 11 in arm. Replace all with SysId results.
+        public static final double kProfiledS = 0.11;
+        public static final double kProfiledG = 0.21;
+        public static final double kProfiledV = 3.18;
+        public static final double kProfiledA = 0.026;
+        public static final double kProfiledP = 72.0; // 1 V at 5 deg of error
+        public static final double kProfiledD = 0.0;
+
+        // Profile limits for deploy and stow moves.
+        public static final AngularVelocity kProfiledMaxVelocity = DegreesPerSecond.of(360.0);
+        public static final AngularAcceleration kProfiledMaxAccel =
+                DegreesPerSecondPerSecond.of(1440.0);
+
+        /** Output cap. Starts at 2 V for the first bench test; raise once the motion is verified. */
+        public static final double kProfiledMaxVolts = 2.0;
+
+        /** Travel the controller allows, slightly inside the hard stops. */
+        public static final Angle kProfiledMinAngle = Degrees.of(-5);
+
+        public static final Angle kProfiledMaxAngle = Degrees.of(128);
+
+        /** Within this far above the deploy stop, with a deploy goal, the arm rests on the stop (0 V). */
+        public static final Angle kDeployRestBand = Degrees.of(3);
+
+        // Feed sweep: while shooting, rise from deployed to stowed over kSweepRiseSeconds of feeding,
+        // with a small wiggle on top to keep balls rolling toward the spindexer.
+        /** Feeding time to sweep from deployed to stowed. Guess for a full hopper; tune. */
+        public static final double kSweepRiseSeconds = 4.0;
+
+        public static final Angle kSweepWiggleAmplitude = Degrees.of(3);
+        public static final double kSweepWiggleHz = 2.0;
     }
 }

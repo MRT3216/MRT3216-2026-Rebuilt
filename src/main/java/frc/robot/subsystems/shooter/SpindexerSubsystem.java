@@ -180,6 +180,14 @@ public class SpindexerSubsystem extends SubsystemBase {
     }
 
     /**
+     * True while the spindexer is turning in the feed direction at more than half the feed speed,
+     * i.e. balls are going to the shooter. Read from the logged velocity, so it replays.
+     */
+    public boolean isFeeding() {
+        return spindexerInputs.mechanismVelocity.in(RPM) > 0.5 * kTunableIndexerRPM.get();
+    }
+
+    /**
      * Sets the target velocity for the spindexer.
      *
      * @param speed The target AngularVelocity.

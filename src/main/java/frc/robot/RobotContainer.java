@@ -82,9 +82,6 @@ public class RobotContainer {
     private final IntakePivotSubsystem intakePivotSubsystem = new IntakePivotSubsystem();
     private final IntakeRollersSubsystem intakeRollersSubsystem = new IntakeRollersSubsystem();
     private final LEDSubsystem ledSubsystem = new LEDSubsystem();
-    // The one owner of driver rumble (priorities keep cues from cutting each other off).
-    private final RumbleFeedback rumble =
-            new RumbleFeedback(v -> driverController.setRumble(RumbleType.kBothRumble, v));
     // Assigned in the constructor after drive and vision exist.
     private TagTargetTracker tagTarget;
 
@@ -99,6 +96,10 @@ public class RobotContainer {
     // Controller
     private final CommandXboxController driverController = new CommandXboxController(0);
     private final CommandXboxController operatorController = new CommandXboxController(1);
+
+    // The one owner of driver rumble (priorities keep cues from cutting each other off).
+    private final RumbleFeedback rumble =
+            new RumbleFeedback(v -> driverController.setRumble(RumbleType.kBothRumble, v));
 
     /**
      * Current shoot mode — toggled by the Y button during teleop. Starts at {@link ShootMode#FULL}

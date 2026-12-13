@@ -1,0 +1,75 @@
+package frc.robot.util;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import frc.robot.util.RumbleFeedback.Priority;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RumbleFeedbackTest {
+    private double now;
+    private double out;
+    private RumbleFeedback rumble;
+
+    @BeforeEach
+    void setUp() {
+        now = 0.0;
+        out = 0.0;
+        rumble = new RumbleFeedback(v -> out = v, () -> now);
+    }
+
+    @Test
+    void doubleBuzzPlaysOnOffOnThenStops() {
+        rumble.request(Priority.AIMING, 0.15, 0.1, 0.15);
+        assertEquals(1.0, out);
+        now = 0.2;
+        rumble.update();
+        assertEquals(0.0, out);
+        now = 0.3;
+        rumble.update();
+        assertEquals(1.0, out);
+        now = 0.5;
+        rumble.update();
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
+    }
+
+    @Test
+    void lowerPriorityCannotCutOffHigher() {
+        rumble.request(Priority.WARNING, 0.8);
+        now = 0.1;
+        rumble.request(Priority.TAG_SEEN, 0.2);
+        now = 0.5;
+        rumble.update();
+        assertEquals(1.0, out); // still the warning
+    }
+
+    @Test
+    void higherPriorityReplacesLower() {
+        rumble.request(Priority.TAG_SEEN, 0.2);
+        now = 0.05;
+        rumble.request(Priority.WARNING, 0.8);
+        now = 0.5;
+        rumble.update();
+        assertEquals(1.0, out);
+        assertTrue(rumble.isPlaying());
+    }
+
+    @Test
+    void finishedPatternDoesNotBlockLowerPriority() {
+        rumble.request(Priority.WARNING, 0.2);
+        now = 1.0;
+        rumble.request(Priority.TAG_SEEN, 0.2);
+        assertEquals(1.0, out);
+    }
+
+    @Test
+    void cancelTurnsRumbleOff() {
+        rumble.request(Priority.WARNING, 0.8);
+        rumble.cancel();
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
+    }
+}

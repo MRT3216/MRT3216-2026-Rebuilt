@@ -237,6 +237,11 @@ public class LEDSubsystem extends SubsystemBase {
             case LOW_BATTERY -> strobe(Color.kDarkOrange, 0.25);
             case MANUAL_SHOT -> strobe(Color.kWhite, 0.2);
             case AIMING -> setColor(Color.kGreen);
+            case UNGATED -> setColor(Color.kPurple);
+            case UNGATED_TAG -> {
+                setColor(Color.kPurple);
+                applyOverlayAlternate(Color.kBlue, 5);
+            }
             case ARMED -> setColor(Color.kOrange);
             case ARMED_TAG -> {
                 setColor(Color.kOrange);

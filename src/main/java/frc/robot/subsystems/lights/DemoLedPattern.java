@@ -12,6 +12,10 @@ public enum DemoLedPattern {
     MANUAL_SHOT,
     /** Aiming and shooting at the tag: solid green. */
     AIMING,
+    /** Demo gating is off (shooting not gated by arming), tag in view: purple with blue segments. */
+    UNGATED_TAG,
+    /** Demo gating is off, so arming does not matter: solid purple. */
+    UNGATED,
     /** Armed, tag in view: amber with blue segments. */
     ARMED_TAG,
     /** Armed: solid amber. */
@@ -21,11 +25,21 @@ public enum DemoLedPattern {
     /** Disarmed: breathing red. */
     DISARMED;
 
+    /**
+     * @param demoGateOn demo mode is on, so shooting needs the shooter armed
+     * @param armed the shooter is physically armed (the Back-button state), whatever demo mode says
+     */
     public static DemoLedPattern resolve(
-            boolean lowBattery, boolean manualShot, boolean aiming, boolean armed, boolean tagSeen) {
+            boolean lowBattery,
+            boolean manualShot,
+            boolean aiming,
+            boolean demoGateOn,
+            boolean armed,
+            boolean tagSeen) {
         if (lowBattery) return LOW_BATTERY;
         if (manualShot) return MANUAL_SHOT;
         if (aiming) return AIMING;
+        if (!demoGateOn) return tagSeen ? UNGATED_TAG : UNGATED;
         if (armed) return tagSeen ? ARMED_TAG : ARMED;
         return tagSeen ? DISARMED_TAG : DISARMED;
     }

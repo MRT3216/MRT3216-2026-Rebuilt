@@ -55,6 +55,7 @@ import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.RobotMapValidator;
+import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
@@ -81,6 +82,9 @@ public class RobotContainer {
     private final IntakePivotSubsystem intakePivotSubsystem = new IntakePivotSubsystem();
     private final IntakeRollersSubsystem intakeRollersSubsystem = new IntakeRollersSubsystem();
     private final LEDSubsystem ledSubsystem = new LEDSubsystem();
+    // The one owner of driver rumble (priorities keep cues from cutting each other off).
+    private final RumbleFeedback rumble =
+            new RumbleFeedback(v -> driverController.setRumble(RumbleType.kBothRumble, v));
     // Assigned in the constructor after drive and vision exist.
     private TagTargetTracker tagTarget;
 
@@ -236,15 +240,6 @@ public class RobotContainer {
 
     // endregion
 
-    /** Rumble the driver controller for the given time (needs no subsystem). */
-    private Command rumbleDriver(double seconds) {
-        return Commands.runEnd(
-                        () -> driverController.setRumble(RumbleType.kBothRumble, 1.0),
-                        () -> driverController.setRumble(RumbleType.kBothRumble, 0.0))
-                .withTimeout(seconds)
-                .ignoringDisable(true);
-    }
-
     /** Fallback shot target when no demo tag has been seen: the alliance hub. */
     private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
@@ -363,19 +358,22 @@ public class RobotContainer {
                                                 <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
                                 manualShot.getAsBoolean(),
                                 tagShot.getAsBoolean(),
-                                DemoMode.canShoot(),
+                                DemoMode.isEnabled(),
+                                DemoMode.isShooterArmed(),
                                 tagTarget.seenWithin(0.5)));
 
         // Rumble: short buzz when the tag is first seen, double buzz when aiming starts, long buzz
         // when armed and the held tag has not been seen for 2 s (the target point is going stale).
         new Trigger(() -> tagTarget.seenWithin(0.5))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(rumbleDriver(0.2));
+                .onTrue(
+                        Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
         tagShot.onTrue(
-                Commands.sequence(rumbleDriver(0.15), Commands.waitSeconds(0.1), rumbleDriver(0.15)));
+                Commands.runOnce(
+                        () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
         new Trigger(() -> DemoMode.canShoot() && tagTarget.hasTarget() && !tagTarget.seenWithin(2.0))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(rumbleDriver(0.8));
+                .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
         driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
         driverController.leftBumper().whileTrue(intakeSystem.dutyCycleEject());

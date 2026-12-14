@@ -209,7 +209,7 @@ public class RobotContainer {
                 "Aim and Shoot",
                 shooterSystem.aimAndShoot(
                         () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
+                        () -> drive.getFieldRelativeSpeeds(),
                         () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                         3,
                         ShootingLookupTable.Mode.HUB,
@@ -221,7 +221,7 @@ public class RobotContainer {
                 "Hybrid Aim and Shoot",
                 shooterSystem.aimAndShoot(
                         () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
+                        () -> drive.getFieldRelativeSpeeds(),
                         () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                         3,
                         ShootingLookupTable.Mode.HUB,
@@ -344,7 +344,7 @@ public class RobotContainer {
         tagShot.whileTrue(
                 shooterSystem.hybridAimAndShoot(
                         () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
+                        () -> drive.getFieldRelativeSpeeds(),
                         () -> tagTarget.getTarget().orElse(hubTarget()),
                         3,
                         ShootingLookupTable.Mode.HUB,
@@ -438,7 +438,7 @@ public class RobotContainer {
                 .whileTrue(
                         shooterSystem.hybridAim(
                                 () -> drive.getPose(),
-                                () -> drive.getChassisSpeeds(),
+                                () -> drive.getFieldRelativeSpeeds(),
                                 () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                                 3,
                                 ShootingLookupTable.Mode.HUB,

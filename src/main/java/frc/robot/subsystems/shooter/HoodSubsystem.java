@@ -185,6 +185,15 @@ public class HoodSubsystem extends SubsystemBase {
     }
 
     /**
+     * Returns {@code true} when the measured angle is within {@code tolerance} of the commanded
+     * setpoint (both from the logged inputs, so the check replays exactly).
+     */
+    public boolean isNearTarget(Angle tolerance) {
+        return Math.abs(inputs.angle.in(Degrees) - inputs.setpoint.in(Degrees))
+                <= tolerance.in(Degrees);
+    }
+
+    /**
      * Returns a command that moves the hood to the requested absolute angle and holds that angle
      * while the command is scheduled.
      *

@@ -9,6 +9,8 @@ import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kF
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kTunableFlywheelRPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kTunableHoodAngleDeg;
 import static frc.robot.subsystems.shooter.ShooterConstants.KickerConstants.kKickerClearAngularVelocity;
+import static frc.robot.subsystems.shooter.ShooterConstants.kFeedHoodTolerance;
+import static frc.robot.subsystems.shooter.ShooterConstants.kFeedTurretTolerance;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRPMFudgeRPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRefinementConvergenceEpsilon;
 
@@ -32,6 +34,7 @@ import frc.robot.subsystems.shooter.ShooterConstants.ShootMode;
 import frc.robot.subsystems.shooter.SpindexerSubsystem;
 import frc.robot.subsystems.shooter.TurretSubsystem;
 import frc.robot.util.AllianceFlipUtil;
+import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.ShooterModel;
@@ -606,16 +609,32 @@ public class ShooterSystem {
     private Command makeFeedSequence(Supplier<HybridTurretUtil.ShotSolution> solutionSupplier) {
         // clearKicker() runs ONCE on trigger pull so the kicker is ready
         // before the shift window opens. After the clear finishes, we loop:
-        // wait for the shifted window to become active (and the solution to be
-        // valid), then feed until the window closes or the solution goes out of
-        // range. .repeatedly() re-enters the waitUntil→feed loop for
-        // subsequent shifts WITHOUT re-running the clear.
+        // wait until we may feed AND the turret, hood and flywheel have reached
+        // their targets, then feed until we may no longer feed. .repeatedly()
+        // re-enters the waitUntil -> feed loop for subsequent shifts WITHOUT
+        // re-running the clear.
+        //
+        // In demo mode the hub-shift timer is skipped: without a field system it
+        // cycles through active/inactive windows, which made demo shots pause.
         Supplier<Boolean> canFeed =
-                () -> HubShiftUtil.getShiftedShiftInfo().active() && solutionSupplier.get().isValid();
+                () -> {
+                    boolean shiftOpen = DemoMode.isEnabled() || HubShiftUtil.getShiftedShiftInfo().active();
+                    return shiftOpen && solutionSupplier.get().isValid();
+                };
+        Supplier<Boolean> readyToStart =
+                () -> {
+                    boolean turretReady = turret.isNearTarget(kFeedTurretTolerance);
+                    boolean hoodReady = hood.isNearTarget(kFeedHoodTolerance);
+                    boolean flywheelReady = flywheel.atSpeed();
+                    Logger.recordOutput("Shooter/Feed/TurretReady", turretReady);
+                    Logger.recordOutput("Shooter/Feed/HoodReady", hoodReady);
+                    Logger.recordOutput("Shooter/Feed/FlywheelReady", flywheelReady);
+                    return turretReady && hoodReady && flywheelReady;
+                };
 
         return clearKicker()
                 .andThen(
-                        Commands.waitUntil(canFeed::get)
+                        Commands.waitUntil(() -> canFeed.get() && readyToStart.get())
                                 .andThen(
                                         spindexer.feedShooter().alongWith(kicker.feedShooter()).onlyWhile(canFeed::get))
                                 .repeatedly())

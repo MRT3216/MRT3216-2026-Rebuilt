@@ -310,6 +310,15 @@ public class Drive extends SubsystemBase {
         return kinematics.toChassisSpeeds(getModuleStates());
     }
 
+    /**
+     * Returns the measured chassis speeds in the field frame (vx/vy along the field axes), which
+     * is what the shoot-on-the-fly solver needs. {@link #getChassisSpeeds()} is robot-relative.
+     */
+    @AutoLogOutput(key = "SwerveChassisSpeeds/MeasuredField")
+    public ChassisSpeeds getFieldRelativeSpeeds() {
+        return ChassisSpeeds.fromRobotRelativeSpeeds(getChassisSpeeds(), getRotation());
+    }
+
     /** Returns the position of each module in radians. */
     public double[] getWheelRadiusCharacterizationPositions() {
         double[] values = new double[4];

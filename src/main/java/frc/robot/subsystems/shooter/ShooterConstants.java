@@ -56,6 +56,15 @@ public final class ShooterConstants {
     public static final Distance kRefinementConvergenceEpsilon = Meters.of(0.01);
 
     /**
+     * Feeding starts only once the turret and hood are within these of their commanded angles (and
+     * the flywheel is at speed). Checked only at the start of each feed burst, so a moving target's
+     * small tracking lag does not chop a burst once it has started.
+     */
+    public static final Angle kFeedTurretTolerance = Degrees.of(2.0);
+
+    public static final Angle kFeedHoodTolerance = Degrees.of(1.0);
+
+    /**
      * Mid-match RPM fudge factor (absolute RPM offset). Added directly to the flywheel RPM computed
      * by the shooting model: {@code finalRPM = modelRPM + fudge}.
      *

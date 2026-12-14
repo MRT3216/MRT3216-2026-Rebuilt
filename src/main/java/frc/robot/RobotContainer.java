@@ -326,7 +326,7 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
      * shoot (needs armed and a recent tag sighting), RB = fixed-speed shot (armed only, no tag
-     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = defence LEDs.
+     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = speed mode.
      */
     private void configureRealButtonBindings() {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot);
@@ -388,11 +388,9 @@ public class RobotContainer {
         // B: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
 
-        // X: defence mode (red/blue strobe LEDs while held).
-        driverController
-                .x()
-                .onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
+        // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
+        // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.
+        driverController.x().onTrue(Commands.runOnce(DemoMode::cycleSpeedMode));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —

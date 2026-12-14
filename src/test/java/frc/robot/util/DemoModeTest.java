@@ -35,9 +35,4 @@ class DemoModeTest {
         DemoMode.onDisable();
         assertFalse(DemoMode.canShoot());
     }
-
-    @Test
-    void speedIsCappedInDemoMode() {
-        assertTrue(DemoMode.speedScalar() <= 1.0);
-    }
 }

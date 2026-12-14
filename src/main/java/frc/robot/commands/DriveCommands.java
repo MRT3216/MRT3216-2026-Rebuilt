@@ -22,9 +22,11 @@ import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
+import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.DriveControlConstants;
 import frc.robot.subsystems.drive.Drive;
 import frc.robot.subsystems.shooter.ShooterConstants.HybridAimingConstants;
+import frc.robot.util.DemoMode;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.LinkedList;
@@ -377,6 +379,9 @@ public class DriveCommands {
         double innerMinRad = minRad + marginRad; // e.g. -90 + 15 = -75°
         double innerMaxRad = maxRad - marginRad; // e.g. 130 - 15 = 115°
 
+        // Demo speed-up limiter state: last commanded velocity, as fractions of full speed.
+        Translation2d[] lastLinearVelocity = {Translation2d.kZero};
+
         return Commands.run(
                         () -> {
                             // --- Translation (identical to joystickDrive) ---
@@ -392,6 +397,15 @@ public class DriveCommands {
                             double scalar = speedScalar.getAsDouble();
                             linearVelocity = linearVelocity.times(scalar);
                             driverOmega *= scalar;
+
+                            // Demo mode: the robot may not speed up faster than the speed mode allows
+                            // (slowing down is never limited). Off when demo mode is off.
+                            linearVelocity =
+                                    DemoMode.limitSpeedUp(
+                                            lastLinearVelocity[0],
+                                            linearVelocity,
+                                            DemoMode.accelPerSec() * Constants.loopPeriodSecs);
+                            lastLinearVelocity[0] = linearVelocity;
 
                             double headingOmega = 0.0;
                             boolean isAiming = aimEnabled.get();
@@ -458,6 +472,12 @@ public class DriveCommands {
                             // raw rad/s already.
                             double totalOmega = driverOmega * drive.getMaxAngularSpeedRadPerSec() + headingOmega;
 
+                            // Demo mode caps the total turn rate (driver plus heading assist) to the same
+                            // fraction of full speed as translation. The scalar is 1.0 when demo mode is off.
+                            double maxOmega = drive.getMaxAngularSpeedRadPerSec() * DemoMode.speedScalar();
+                            totalOmega = MathUtil.clamp(totalOmega, -maxOmega, maxOmega);
+                            Logger.recordOutput("Demo/SpeedScalar", DemoMode.speedScalar());
+
                             // Build field-relative chassis speeds
                             ChassisSpeeds speeds =
                                     new ChassisSpeeds(
@@ -476,6 +496,9 @@ public class DriveCommands {
                         },
                         drive)
                 .beforeStarting(
-                        () -> headingController.reset(robotPoseSupplier.get().getRotation().getRadians()));
+                        () -> {
+                            headingController.reset(robotPoseSupplier.get().getRotation().getRadians());
+                            lastLinearVelocity[0] = Translation2d.kZero;
+                        });
     }
 }

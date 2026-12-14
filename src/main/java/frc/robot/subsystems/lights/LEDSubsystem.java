@@ -110,21 +110,24 @@ public class LEDSubsystem extends SubsystemBase {
                                 .orElse(Color.kCyan);
             }
 
-            if (DriverStation.isDisabled()) {
-                // Attract mode while waiting: wave, twinkles, and a rainbow sweep every 20 s.
-                DemoLedRenderer.renderAttract(
-                        frame, DriverStation.isFMSAttached() ? allianceColor : null, now);
-            } else if (DriverStation.isAutonomous()) {
-                DemoLedRenderer.renderAuto(frame, now);
-            } else if (defenceMode) {
-                // Defence mode (X held) overrides the demo state.
-                DemoLedRenderer.renderDefence(frame, now);
-            } else if (demoPattern != null) {
-                DemoLedPattern pattern = demoPattern.get();
-                Logger.recordOutput("LED/DemoPattern", pattern.name());
-                DemoLedRenderer.renderDemo(frame, pattern, speedLevel.getAsInt(), now);
-            } else {
-                DemoLedRenderer.renderAttract(frame, null, now);
+            DemoLedPattern pattern = demoPattern != null ? demoPattern.get() : null;
+            switch (selectMode(
+                    DriverStation.isDisabled(),
+                    DriverStation.isAutonomous(),
+                    pattern != null && pattern.isCritical(),
+                    defenceMode,
+                    pattern != null)) {
+                case DISABLED ->
+                        // Attract mode while waiting: wave, twinkles, rainbow sweep every 20 s.
+                        DemoLedRenderer.renderAttract(
+                                frame, DriverStation.isFMSAttached() ? allianceColor : null, now);
+                case AUTO -> DemoLedRenderer.renderAuto(frame, now);
+                case DEFENCE -> DemoLedRenderer.renderDefence(frame, now);
+                case CRITICAL, DEMO -> {
+                    Logger.recordOutput("LED/DemoPattern", pattern.name());
+                    DemoLedRenderer.renderDemo(frame, pattern, speedLevel.getAsInt(), now);
+                }
+                case ATTRACT -> DemoLedRenderer.renderAttract(frame, null, now);
             }
         }
 
@@ -134,6 +137,29 @@ public class LEDSubsystem extends SubsystemBase {
         if (RobotBase.isSimulation()) {
             updateSim();
         }
+    }
+
+    enum Mode {
+        DISABLED,
+        AUTO,
+        CRITICAL,
+        DEFENCE,
+        DEMO,
+        ATTRACT
+    }
+
+    /** Top-level priority: critical warnings (low battery, fault) beat defence mode and the rest. */
+    static Mode selectMode(
+            boolean disabled,
+            boolean auto,
+            boolean demoCritical,
+            boolean defence,
+            boolean hasDemoPattern) {
+        if (disabled) return Mode.DISABLED;
+        if (auto) return Mode.AUTO;
+        if (demoCritical) return Mode.CRITICAL;
+        if (defence) return Mode.DEFENCE;
+        return hasDemoPattern ? Mode.DEMO : Mode.ATTRACT;
     }
 
     /** Copies the frame into the strip buffer, applying gamma to every channel. */

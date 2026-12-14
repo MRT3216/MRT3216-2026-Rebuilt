@@ -29,6 +29,11 @@ public enum DemoLedPattern {
     /** Disarmed: breathing red. */
     DISARMED;
 
+    /** Warnings that must stay visible over every other effect (intake, climb, defence). */
+    public boolean isCritical() {
+        return this == LOW_BATTERY || this == FAULT;
+    }
+
     /**
      * @param demoGateOn demo mode is on, so shooting needs the shooter armed
      * @param armed the shooter is armed

@@ -97,7 +97,6 @@ public class RobotContainer {
 
     // Controller
     private final CommandXboxController driverController = new CommandXboxController(0);
-    private final CommandXboxController operatorController = new CommandXboxController(1);
 
     // The one owner of driver rumble (priorities keep cues from cutting each other off).
     private final RumbleFeedback rumble =
@@ -452,7 +451,7 @@ public class RobotContainer {
         // mirrors 6328's end-of-shift warning. remainingTime() counts down
         // within the current shift window (25-30s each), so each pulse fires
         // once per shift boundary. Both controllers rumble so driver and
-        // operator have situational awareness of shift transitions.
+        // the driver has situational awareness of shift transitions.
         for (int i = 1; i <= 5; i++) {
             final double seconds = i;
             new Trigger(() -> HubShiftUtil.getShiftedShiftInfo().remainingTime() < seconds)
@@ -461,11 +460,9 @@ public class RobotContainer {
                             Commands.runEnd(
                                             () -> {
                                                 driverController.setRumble(RumbleType.kRightRumble, 1.0);
-                                                operatorController.setRumble(RumbleType.kRightRumble, 1.0);
                                             },
                                             () -> {
                                                 driverController.setRumble(RumbleType.kRightRumble, 0.0);
-                                                operatorController.setRumble(RumbleType.kRightRumble, 0.0);
                                             })
                                     .withTimeout(0.25));
         }
@@ -530,14 +527,6 @@ public class RobotContainer {
         // X button: test shoot (turret at 0°, spin flywheel + feed) while held.
         // Fires without vision — verifies shooter mechanism in the pit.
         driverController.x().whileTrue(shooterSystem.testShoot(() -> drive.getPose()));
-
-        // ── Operator: intake ───────────────────────────────────────────
-
-        // Right trigger: hold to intake (deploy arm + run rollers).
-        operatorController.rightTrigger().whileTrue(intakeSystem.dutyCycleIntake());
-
-        // Left trigger: hold to reverse intake (eject balls).
-        operatorController.leftTrigger().whileTrue(intakeSystem.dutyCycleEject());
 
         // ── Driver: shoot-mode toggle ───────────────────────────────────
 

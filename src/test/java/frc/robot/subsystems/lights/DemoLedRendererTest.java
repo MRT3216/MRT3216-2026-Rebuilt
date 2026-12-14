@@ -57,8 +57,8 @@ class DemoLedRendererTest {
     void speedBarShowsOneTwoOrThreeBlocksAtTheEnd() {
         for (int level = 0; level < 3; level++) {
             LedFrame f = new LedFrame(N);
-            f.fill(new Color(0, 0, 0), 0);
-            LedEffects.speedBar(f, level, 2, new Color(1, 1, 1));
+            f.fill(new Color(0.0, 0.0, 0.0), 0);
+            LedEffects.speedBar(f, level, 2, new Color(1.0, 1.0, 1.0));
             int full = 0;
             for (int i = 0; i < N; i++) {
                 if (f.red(i) > 0.9) full++;
@@ -73,8 +73,8 @@ class DemoLedRendererTest {
     void sparkleIsDeterministicForAGivenTime() {
         LedFrame a = new LedFrame(N);
         LedFrame b = new LedFrame(N);
-        LedEffects.sparkle(a, new Color(0, 0, 0), 0, new Color(1, 1, 1), 4.2, 6.0);
-        LedEffects.sparkle(b, new Color(0, 0, 0), 0, new Color(1, 1, 1), 4.2, 6.0);
+        LedEffects.sparkle(a, new Color(0.0, 0.0, 0.0), 0, new Color(1.0, 1.0, 1.0), 4.2, 6.0);
+        LedEffects.sparkle(b, new Color(0.0, 0.0, 0.0), 0, new Color(1.0, 1.0, 1.0), 4.2, 6.0);
         for (int i = 0; i < N; i++) {
             assertEquals(a.red(i), b.red(i), 0.0);
         }
@@ -99,8 +99,8 @@ class DemoLedRendererTest {
     void cometHeadMovesAlongTheStrip() {
         LedFrame early = new LedFrame(N);
         LedFrame late = new LedFrame(N);
-        LedEffects.comet(early, new Color(1, 1, 1), new Color(1, 0.6, 0), 0.05, 0.5, 15);
-        LedEffects.comet(late, new Color(1, 1, 1), new Color(1, 0.6, 0), 0.30, 0.5, 15);
+        LedEffects.comet(early, new Color(1.0, 1.0, 1.0), new Color(1.0, 0.6, 0.0), 0.05, 0.5, 15);
+        LedEffects.comet(late, new Color(1.0, 1.0, 1.0), new Color(1.0, 0.6, 0.0), 0.30, 0.5, 15);
         assertTrue(brightestIndex(late) > brightestIndex(early));
     }
 

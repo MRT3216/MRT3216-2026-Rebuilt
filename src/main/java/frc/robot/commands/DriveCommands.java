@@ -473,9 +473,9 @@ public class DriveCommands {
                             double totalOmega = driverOmega * drive.getMaxAngularSpeedRadPerSec() + headingOmega;
 
                             // Demo mode caps the total turn rate (driver plus heading assist) to the same
-                            // fraction of full speed as translation. The scalar is 1.0 when demo mode is off.
-                            double maxOmega = drive.getMaxAngularSpeedRadPerSec() * DemoMode.speedScalar();
-                            totalOmega = MathUtil.clamp(totalOmega, -maxOmega, maxOmega);
+                            // fraction of full speed as translation. Unchanged when demo mode is off.
+                            totalOmega =
+                                    DemoMode.capTurnRate(totalOmega, drive.getMaxAngularSpeedRadPerSec());
                             Logger.recordOutput("Demo/SpeedScalar", DemoMode.speedScalar());
 
                             // Build field-relative chassis speeds

@@ -75,4 +75,27 @@ class DemoModeSpeedTest {
         DemoMode.onDisable();
         assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
     }
+
+    @Test
+    void nonFiniteBatteryReadingFallsBackToTheWorstCaseScale() {
+        assertEquals(DemoMode.kMinBatteryScale, DemoMode.batteryScale(Double.NaN));
+        assertEquals(DemoMode.kMinBatteryScale, DemoMode.batteryScale(Double.POSITIVE_INFINITY));
+        assertEquals(DemoMode.kMinBatteryScale, DemoMode.batteryScale(Double.NEGATIVE_INFINITY));
+    }
+
+    @Test
+    void turnCapClampsInDemoModeOnly() {
+        assertEquals(1.5, DemoMode.capTurnRate(4.0, 5.0, true, 0.3), 1e-9);
+        assertEquals(-1.5, DemoMode.capTurnRate(-4.0, 5.0, true, 0.3), 1e-9);
+        assertEquals(1.0, DemoMode.capTurnRate(1.0, 5.0, true, 0.3), 1e-9);
+        // Demo mode off: never changed, even beyond the maximum.
+        assertEquals(9.0, DemoMode.capTurnRate(9.0, 5.0, false, 0.3), 1e-9);
+    }
+
+    @Test
+    void nonFiniteTurnRequestOrScalarStaysFinite() {
+        assertEquals(0.0, DemoMode.capTurnRate(Double.NaN, 5.0, true, 0.3));
+        assertEquals(0.0, DemoMode.capTurnRate(Double.POSITIVE_INFINITY, 5.0, false, 1.0));
+        assertEquals(0.0, DemoMode.capTurnRate(2.0, 5.0, true, Double.NaN));
+    }
 }

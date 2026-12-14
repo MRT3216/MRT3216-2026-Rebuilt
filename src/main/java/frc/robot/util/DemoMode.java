@@ -89,9 +89,26 @@ public final class DemoMode {
      * means unknown and does not slow the robot.
      */
     static double batteryScale(double volts) {
+        // A garbage reading (NaN or infinite) is treated as the worst case, never as "no limit".
+        if (!Double.isFinite(volts)) return kMinBatteryScale;
         if (volts <= 0.0) return 1.0;
         double t = MathUtil.inverseInterpolate(kMinSpeedVolts, kFullSpeedVolts, volts);
         return MathUtil.interpolate(kMinBatteryScale, 1.0, MathUtil.clamp(t, 0.0, 1.0));
+    }
+
+    /**
+     * Cap the total turn rate in demo mode; unchanged when demo mode is off. A non-finite request
+     * becomes 0.
+     */
+    public static double capTurnRate(double omega, double maxAngularSpeed) {
+        return capTurnRate(omega, maxAngularSpeed, isEnabled(), speedScalar());
+    }
+
+    static double capTurnRate(double omega, double maxAngularSpeed, boolean demoOn, double scalar) {
+        if (!Double.isFinite(omega)) return 0.0;
+        if (!demoOn) return omega;
+        double max = maxAngularSpeed * (Double.isFinite(scalar) ? scalar : 0.0);
+        return MathUtil.clamp(omega, -max, max);
     }
 
     /**

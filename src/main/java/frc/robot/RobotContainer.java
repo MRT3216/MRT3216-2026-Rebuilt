@@ -8,6 +8,7 @@
 package frc.robot;
 
 import static edu.wpi.first.units.Units.Degrees;
+import static edu.wpi.first.units.Units.RPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRPMFudgeRPM;
 
 import com.pathplanner.lib.auto.AutoBuilder;
@@ -54,6 +55,7 @@ import frc.robot.systems.ShooterSystem;
 import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
+import frc.robot.util.ManualShotPresets;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
@@ -241,6 +243,15 @@ public class RobotContainer {
 
     // endregion
 
+    /** Pick a manual preset and give a short rumble tick as confirmation. */
+    private Command selectPreset(ManualShotPresets.Preset preset) {
+        return Commands.runOnce(
+                () -> {
+                    ManualShotPresets.select(preset);
+                    rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.08);
+                });
+    }
+
     /** Fallback shot target when no demo tag has been seen: the alliance hub. */
     private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
@@ -262,7 +273,9 @@ public class RobotContainer {
                         () -> -driverController.getRightX(),
                         () -> tagTarget.getTarget().orElse(hubTarget()).toTranslation2d(),
                         () -> drive.getPose(),
-                        () -> driverController.getRightTriggerAxis() > 0.5,
+                        () ->
+                                driverController.getRightTriggerAxis() > 0.5
+                                        || driverController.getLeftTriggerAxis() > 0.5,
                         () ->
                                 DemoMode.speedScalar()
                                         * ((driverController.getRightTriggerAxis() > 0.5
@@ -325,8 +338,9 @@ public class RobotContainer {
      * Configure bindings used on the REAL robot (demo bot).
      *
      * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
-     * shoot (needs armed and a recent tag sighting), RB = fixed-speed shot (armed only, no tag
-     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = speed mode.
+     * shoot (needs armed and a recent tag sighting), LT = aim only, RB = manual crowd shot with the
+     * D-pad preset (armed only), LB = intake, Y = eject and unjam, A = agitate, B = safe-stop, X =
+     * speed mode.
      */
     private void configureRealButtonBindings() {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot);
@@ -346,9 +360,50 @@ public class RobotContainer {
                         ShootingLookupTable.Mode.HUB,
                         () -> currentShootMode));
 
-        // Right bumper: fixed-speed shot for when no tag is in view (still needs armed).
+        // Left trigger: aim at the tag without shooting (turret and drivetrain turn to it).
+        driverController
+                .leftTrigger()
+                .and(tagTarget::hasTarget)
+                .whileTrue(
+                        shooterSystem.hybridAim(
+                                () -> drive.getPose(),
+                                () -> drive.getChassisSpeeds(),
+                                () -> tagTarget.getTarget().orElse(hubTarget()),
+                                3,
+                                ShootingLookupTable.Mode.HUB,
+                                () -> currentShootMode));
+
+        // Right bumper: manual crowd shot with the preset picked on the D-pad (needs armed). The
+        // feeder waits for 0.5 s of holding and for the flywheel to reach speed.
         Trigger manualShot = driverController.rightBumper().and(shooterArmed);
-        manualShot.whileTrue(shooterSystem.shoot());
+        manualShot.whileTrue(
+                shooterSystem
+                        .manualShot(
+                                () -> Degrees.of(ManualShotPresets.selected().turretDeg()),
+                                () -> Degrees.of(ManualShotPresets.selected().hoodDeg()),
+                                () -> RPM.of(ManualShotPresets.selected().rpm()),
+                                0.5)
+                        .beforeStarting(
+                                () ->
+                                        Logger.recordOutput(
+                                                "Demo/ManualShot/Preset", ManualShotPresets.selected().name())));
+
+        // D-pad: pick the manual preset. Down = SHORT, Right = MEDIUM, Up = FAR.
+        driverController
+                .povDown()
+                .onTrue(selectPreset(ManualShotPresets.Preset.SHORT));
+        driverController
+                .povRight()
+                .onTrue(selectPreset(ManualShotPresets.Preset.MEDIUM));
+        driverController.povUp().onTrue(selectPreset(ManualShotPresets.Preset.FAR));
+
+        // B: safe-stop. Disarms, stops the flywheel, kicker and spindexer, and cancels any shot.
+        driverController
+                .b()
+                .onTrue(
+                        Commands.runOnce(() -> DemoMode.setArmed(false))
+                                .andThen(shooterSystem.stopShooting())
+                                .withName("SafeStop"));
 
         // LEDs: show armed state, tag in view, aiming, manual shot and low battery.
         ledSubsystem.setDemoPatternSupplier(
@@ -376,17 +431,17 @@ public class RobotContainer {
                 .and(RobotModeTriggers.teleop())
                 .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
-        driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
-        driverController.leftBumper().whileTrue(intakeSystem.dutyCycleEject());
+        // Left bumper: intake (hold). Y: eject the intake and unjam the shooter (hold).
+        driverController.leftBumper().whileTrue(intakeSystem.dutyCycleIntake());
+        driverController
+                .y()
+                .whileTrue(intakeSystem.dutyCycleEject().alongWith(shooterSystem.clearShooterSystem()));
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
         driverController
                 .a()
                 .whileTrue(intakeSystem.dutyCycleAgitate())
                 .onFalse(intakeSystem.dutyCycleDeploy());
-
-        // B: clear / unjam shooter system while held.
-        driverController.b().whileTrue(shooterSystem.clearShooterSystem());
 
         // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
         // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.

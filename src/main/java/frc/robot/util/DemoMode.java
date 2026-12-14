@@ -128,6 +128,7 @@ public final class DemoMode {
     public static void onDisable() {
         setArmed(false);
         speedMode = SpeedMode.NORMAL;
+        ManualShotPresets.onDisable();
     }
 
     public static void setArmed(boolean armed) {

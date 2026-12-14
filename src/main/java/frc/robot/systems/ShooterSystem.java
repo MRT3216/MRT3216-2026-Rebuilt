@@ -16,6 +16,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Distance;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -88,14 +89,26 @@ public class ShooterSystem {
                 .withName("ClearKicker");
     }
 
-    public Command shoot() {
-        var flywheelCmd = flywheel.setVelocity(() -> RPM.of(3000));
-        var hoodCmd = hood.setAngle(() -> Degrees.of(11));
-        var clearKicker = clearKicker();
-        return clearKicker.andThen(
-                flywheelCmd
-                        .alongWith(hoodCmd)
-                        .alongWith(spindexer.feedShooter().alongWith(kicker.feedShooter())));
+    /**
+     * Manual shot with no tag: the turret and hood go to the given angles and the flywheel to the
+     * given speed (all read live, so dashboard edits apply). The feeder runs only after {@code
+     * feedDelaySeconds} have passed and the flywheel is at speed; if the flywheel never reaches speed
+     * it never feeds.
+     */
+    public Command manualShot(
+            Supplier<Angle> turretAngle,
+            Supplier<Angle> hoodAngle,
+            Supplier<AngularVelocity> flywheelSpeed,
+            double feedDelaySeconds) {
+        var aimCmd = turret.setAngle(turretAngle).alongWith(hood.setAngle(hoodAngle));
+        var flywheelCmd = flywheel.setVelocity(flywheelSpeed);
+        var feedCmd =
+                Commands.waitSeconds(feedDelaySeconds)
+                        .andThen(Commands.waitUntil(flywheel::atSpeed))
+                        .andThen(spindexer.feedShooter().alongWith(kicker.feedShooter()));
+        return clearKicker()
+                .andThen(Commands.parallel(aimCmd, flywheelCmd, feedCmd))
+                .withName("ManualShot");
     }
 
     /**

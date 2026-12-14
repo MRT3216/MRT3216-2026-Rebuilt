@@ -1,7 +1,7 @@
 # Demo controls: one map for Anubis and Rohpa
 
-Both robots intake and shoot, so one driver learns one map. Driver controller only. Status: proposed,
-waiting for Daniel's yes on the buttons marked (new).
+Both robots intake and shoot, so one driver learns one map. Driver controller only. Status: approved by
+Daniel (Dec 13). Rohpa is matching it.
 
 ## Map
 
@@ -15,7 +15,7 @@ waiting for Daniel's yes on the buttons marked (new).
 | **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
 | **RB** (hold) | Manual shot (no tag) | Uses the selected preset. Needs armed. |
-| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | Shown on the LEDs and dashboard. |
+| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | SHORT is selected after every disable. Hard maximums in code (3600 RPM, 14 degree hood). Values are placeholders to tune on the robot. |
 | **LB** (hold) | Intake (new for Anubis; was LT) | |
 | **Y** | Eject / unjam (new for Anubis; was LB and B) | |
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |

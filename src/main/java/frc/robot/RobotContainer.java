@@ -258,6 +258,15 @@ public class RobotContainer {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
     }
 
+    // Last sighted tag position, shared by the drivetrain aim and the shooter so both always steer
+    // at the same point. The hub is only used before any tag has ever been seen.
+    private edu.wpi.first.math.geometry.Translation3d lastSeenTag;
+
+    private edu.wpi.first.math.geometry.Translation3d demoTarget() {
+        tagTarget.getTarget().ifPresent(t -> lastSeenTag = t);
+        return lastSeenTag != null ? lastSeenTag : hubTarget();
+    }
+
     // region Default commands
 
     private void configureDefaultCommands() {
@@ -272,7 +281,7 @@ public class RobotContainer {
                         () -> -driverController.getLeftY(),
                         () -> -driverController.getLeftX(),
                         () -> -driverController.getRightX(),
-                        () -> tagTarget.getTarget().orElse(hubTarget()).toTranslation2d(),
+                        () -> demoTarget().toTranslation2d(),
                         () -> drive.getPose(),
                         // The real demo bindings turn the drivetrain only while a tag shot or the LT
                         // aim is actually running; other modes keep the raw trigger behavior.
@@ -359,15 +368,8 @@ public class RobotContainer {
     private DemoShotControls shotControls;
 
     private void configureRealButtonBindings() {
-        // The demo shot and aim use the last sighted tag position, never the hub: they only start
-        // with a tag in view and end when it is lost, so this is the tag's own position.
-        final edu.wpi.first.math.geometry.Translation3d[] lastTag =
-                new edu.wpi.first.math.geometry.Translation3d[1];
         final java.util.function.Supplier<edu.wpi.first.math.geometry.Translation3d> demoTarget =
-                () -> {
-                    tagTarget.getTarget().ifPresent(t -> lastTag[0] = t);
-                    return lastTag[0] != null ? lastTag[0] : hubTarget();
-                };
+                this::demoTarget;
 
         // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
         // they can be tested without hardware.
@@ -425,12 +427,17 @@ public class RobotContainer {
                 .onTrue(selectPreset(ManualShotPresets.Preset.MEDIUM));
         driverController.povUp().onTrue(selectPreset(ManualShotPresets.Preset.FAR));
 
-        // B: safe-stop. Disarms, stops the flywheel, kicker and spindexer, and cancels any shot.
+        // B: safe-stop. Disarms, stops the flywheel, kicker, spindexer and intake, and cancels any shot.
         driverController
                 .b()
                 .onTrue(
                         Commands.runOnce(() -> DemoMode.setArmed(false))
                                 .andThen(shooterSystem.stopShooting())
+                                // Also ends intake (LB), agitate (A) and eject (Y): the rollers and
+                                // pivot fall back to their idle default commands.
+                                .andThen(
+                                        Commands.runOnce(
+                                                () -> {}, intakeRollersSubsystem, intakePivotSubsystem))
                                 .withName("SafeStop"));
 
         // LEDs: show armed state, tag in view, aiming, manual shot and low battery.

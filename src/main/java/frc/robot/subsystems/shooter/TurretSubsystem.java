@@ -231,18 +231,15 @@ public class TurretSubsystem extends SubsystemBase {
         // Encoder 2: PWM absolute encoder on RoboRIO DIO (10T pinion).
         // Falls back to kStartingPosition if CRT is disabled or the solve fails.
         Angle startingPosition = kStartingPosition;
-        positionTrusted = !kUseCRT;
+        positionTrusted = TurretPositionTrust.trustStartingPosition(kUseCRT, false, RobotBase.isSimulation());
 
         if (kUseCRT) {
             Optional<Angle> crtResult = attemptCRTSolve();
+            positionTrusted =
+                    TurretPositionTrust.trustStartingPosition(true, crtResult.isPresent(), RobotBase.isSimulation());
             if (crtResult.isPresent()) {
                 startingPosition = crtResult.get();
-                positionTrusted = true;
-            } else if (RobotBase.isSimulation()) {
-                // Sim has no absolute encoders, so the solve always fails there. The sim turret
-                // starts exactly at kStartingPosition, so that position is the truth in sim.
-                positionTrusted = true;
-            } else {
+            } else if (!RobotBase.isSimulation()) {
                 DriverStation.reportWarning(
                         "[Turret CRT] Solve failed (status="
                                 + crtStatus

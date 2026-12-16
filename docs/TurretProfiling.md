@@ -19,29 +19,27 @@ With the flag off the turret runs the YAMS on-board PID exactly as before.
 
 ## Testing in sim (no robot)
 
-Sim checks the logic: the profile, the turret's travel limits, the aim solver and the feed gate.
-It cannot check friction, backlash, real gains or where balls land (there is no ball flight), so
-the bench test below is still needed on the robot. The `Shooter/Feed/*` checks in steps 4 and 5
-need the shot-on-the-fly fixes (PR 24) merged; before that, check only the turret.
+Sim checks the logic: the profile and the turret's travel limits. It cannot check friction,
+backlash or real gains, so the bench test below is still needed on the robot.
 
 1. Set `TurretConstants.kUseProfiledControl = true` **in your local copy only** (do not commit it),
    then start the simulator (WPILib: Simulate Robot Code) with a controller plugged in. Open
    AdvantageScope connected to the sim.
 2. Check `Shooter/Turret/CRT/Status` is a failed solve and
-   `Shooter/Turret/Profiled/PositionTrusted` is true once a turret command runs. Before this fix it
-   stayed false and the turret put out 0 V.
-3. Enable teleop. Arm with Back (`Demo/Enabled` is on by default). Hold RB for a manual shot:
-   `Shooter/Turret/Profiled/ReferenceDeg` should ramp smoothly to `GoalDeg` (no jump), and
-   `AppliedVolts` should never pass the 2 V cap. Sim gains are not real gains, so a lag here is fine.
-4. Drive so the needed aim swings past +155 deg or -90 deg. The turret stops at the soft limit,
-   and `Shooter/Feed/Feeding` stays false while the aim is outside the window.
-5. Tag shot: set `Demo/TargetTagId` on the dashboard to a field tag the front or back sim camera
-   can see, then hold RT. The turret tracks the tag while you strafe and rotate, and
-   `Shooter/Feed/Feeding` goes true only after the turret, hood and flywheel errors
-   (`Shooter/Feed/*ErrorDeg`, `FlywheelErrorRPM`) are inside 2 deg / 1 deg / 30 RPM.
-6. Press B (safe stop, once the crowd-shot PR 23 is merged) or release the trigger: feeders and turret go to
-   0 V that loop.
-7. Set the flag back to false before you commit anything.
+   `Shooter/Turret/Profiled/PositionTrusted` is true once a turret command runs. (On the robot a
+   failed solve keeps it false and the turret at 0 V.)
+3. Enable teleop. Arm with Back, then hold RB for a manual shot (or, with `Constants.tuningMode`
+   on, use the D-pad turret snaps).
+   `Shooter/Turret/Profiled/AppliedVolts` must be nonzero while the turret moves and never pass
+   the 2 V cap; `ReferenceDeg` ramps smoothly to `GoalDeg` (no jump) and `Shooter/Turret/angle`
+   follows it. Sim gains are not real gains, so some lag is fine.
+4. Drive and rotate so the needed aim swings past +155 deg or -90 deg: the turret stops at the
+   soft limit and does not wrap through the back.
+5. Release the buttons: `AppliedVolts` returns to 0.
+6. Set the flag back to false before you commit anything.
+
+After the shot-on-the-fly fixes (PR 24) and crowd shot (PR 23) merge, their own test plans add the
+feed-gate, tag-shot and B safe-stop checks in sim.
 
 ## Bench test (robot on blocks, shooter disarmed, no balls)
 

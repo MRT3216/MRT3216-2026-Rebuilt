@@ -229,4 +229,19 @@ class DemoModeSpeedTest {
         DemoMode.periodic(); // Demo/AllowFast defaults to off
         assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
     }
+
+    @Test
+    void periodicRevokesFastWhileTheGateIsClosedEvenIfNobodyReadsTheMode() {
+        try {
+            DemoMode.setFastGateForTest(true);
+            DemoMode.setStoredSpeedModeForTest(SpeedMode.FAST);
+            DemoMode.setFastGateForTest(false);
+            DemoMode.periodic(); // nothing else reads the mode while the gate is closed
+            DemoMode.setFastGateForTest(true);
+            assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
+        } finally {
+            DemoMode.setFastGateForTest(null);
+            DemoMode.onDisable();
+        }
+    }
 }

@@ -64,14 +64,20 @@ public record HybridShotTargets(
     /**
      * The turret angle to command for a needed direction: the direction itself or its +/-360
      * equivalent when one is inside [{@code minDeg}, {@code maxDeg}] (the same rule as {@link
-     * FeedGate#reachable}), otherwise the nearer travel limit.
+     * FeedGate#reachable}), otherwise the travel limit nearer to it by wrapped angular distance,
+     * so +160 and -200 (the same direction) always command the same limit.
      */
     public static double inWindowDeg(double aimDeg, double minDeg, double maxDeg) {
+        if (!Double.isFinite(aimDeg)) {
+            return MathUtil.clamp(0.0, minDeg, maxDeg);
+        }
         for (double candidate : new double[] {aimDeg, aimDeg + 360.0, aimDeg - 360.0}) {
             if (candidate >= minDeg && candidate <= maxDeg) {
                 return candidate;
             }
         }
-        return MathUtil.clamp(aimDeg, minDeg, maxDeg);
+        double toMin = Math.abs(FeedGate.angleErrorDeg(aimDeg, minDeg));
+        double toMax = Math.abs(FeedGate.angleErrorDeg(aimDeg, maxDeg));
+        return toMin < toMax ? minDeg : maxDeg;
     }
 }

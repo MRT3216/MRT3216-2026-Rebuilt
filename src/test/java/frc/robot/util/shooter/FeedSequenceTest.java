@@ -430,10 +430,13 @@ class FeedSequenceTest {
         kickerOut = 1000.0;
         sequence = build();
         CommandScheduler.getInstance().schedule(sequence);
-        step(); // stop on entry, then the kicker clear
+        // Stopped by schedule() itself, before any loop runs.
         assertEquals(1, stops);
-        assertEquals(0.0, spindexerOut, "spindexer stopped before the clear");
-        assertEquals(0.0, kickerOut, "kicker stopped before the clear");
+        assertEquals(0.0, spindexerOut, "spindexer stopped at takeover");
+        assertEquals(0.0, kickerOut, "kicker stopped at takeover");
+        step(); // the kicker clear
+        assertEquals(0.0, spindexerOut, "still stopped during the clear");
+        assertEquals(0.0, kickerOut, "still stopped during the clear");
     }
 
     @Test
@@ -447,5 +450,19 @@ class FeedSequenceTest {
         assertEquals(-1, loopsToFeed(20), "gate checks the fudged speed");
         flywheelRpm = withFudge;
         assertTrue(loopsToFeed(20) > 0, "feeds once the fudged speed is reached");
+    }
+
+    @Test
+    void outOfWindowAimCommandsTheSameStopWhateverItsRepresentation() {
+        // +160 and -200 are one direction, 5 deg past the +155 stop (115 deg from -90).
+        assertEquals(155.0, HybridShotTargets.inWindowDeg(160.0, -90.0, 155.0), 1e-9);
+        assertEquals(155.0, HybridShotTargets.inWindowDeg(-200.0, -90.0, 155.0), 1e-9);
+        assertEquals(155.0, HybridShotTargets.inWindowDeg(520.0, -90.0, 155.0), 1e-9);
+        // -100 / +260: 10 deg past the -90 stop.
+        assertEquals(-90.0, HybridShotTargets.inWindowDeg(-100.0, -90.0, 155.0), 1e-9);
+        assertEquals(-90.0, HybridShotTargets.inWindowDeg(260.0, -90.0, 155.0), 1e-9);
+        // Reachable directions keep their in-window form.
+        assertEquals(110.0, HybridShotTargets.inWindowDeg(-250.0, -90.0, 155.0), 1e-9);
+        assertEquals(30.0, HybridShotTargets.inWindowDeg(30.0, -90.0, 155.0), 1e-9);
     }
 }

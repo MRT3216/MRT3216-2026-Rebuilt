@@ -63,7 +63,12 @@ class FeedTolerancesTest {
     void continueBoundaries() {
         var gate = new FeedGate(kFeedTolerances);
         double t = 0.0;
-        while (!gate.update(sample(0, 0, 0, t))) t += 0.02;
+        boolean started = false;
+        for (int i = 0; i < 50 && !started; i++) {
+            started = gate.update(sample(0, 0, 0, t));
+            if (!started) t += 0.02;
+        }
+        assertTrue(started, "gate never opened with zero error");
         assertTrue(gate.update(sample(6.0, 3.0, -400.0, t += 0.02)), "edge of the band, flywheel dip");
         assertFalse(gate.update(sample(6.01, 0.0, 0.0, t += 0.02)));
     }

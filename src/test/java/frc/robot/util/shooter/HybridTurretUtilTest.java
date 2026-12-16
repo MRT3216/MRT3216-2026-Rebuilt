@@ -116,5 +116,46 @@ class HybridTurretUtilTest {
                         > 0.01,
                 "spin changes the aim");
     }
-}
 
+    @Test
+    void spinningAtANonzeroHeadingRotatesTheTurretOffset() {
+        // Heading 90 deg, 3 rad/s CCW, no translation. Hand-computed independently of
+        // launchVelocity: the turret offset rotated into the field frame, then v = omega x r.
+        double heading = Math.toRadians(90);
+        double omega = 3.0;
+        var pose = new Pose2d(4.0, 4.0, new Rotation2d(heading));
+        var shot = moving(pose, new ChassisSpeeds(0.0, 0.0, omega));
+
+        double ox = kRobotToTurretTransform.getTranslation().getX();
+        double oy = kRobotToTurretTransform.getTranslation().getY();
+        double rx = ox * Math.cos(heading) - oy * Math.sin(heading);
+        double ry = ox * Math.sin(heading) + oy * Math.cos(heading);
+        var expected =
+                HybridTurretUtil.computeMovingShot(
+                        pose,
+                        new ChassisSpeeds(-omega * ry, omega * rx, 0.0),
+                        kTarget,
+                        10,
+                        Meters.of(0.001),
+                        kHub);
+        // What a solver that ignored the heading (unrotated offset) would give instead.
+        var headingIgnored =
+                HybridTurretUtil.computeMovingShot(
+                        pose,
+                        new ChassisSpeeds(-omega * oy, omega * ox, 0.0),
+                        kTarget,
+                        10,
+                        Meters.of(0.001),
+                        kHub);
+
+        assertEquals(
+                expected.turretAzimuth().in(Radians), shot.turretAzimuth().in(Radians), 1e-9);
+        assertEquals(expected.leadDistance().in(Meters), shot.leadDistance().in(Meters), 1e-9);
+        assertTrue(
+                Math.abs(
+                                headingIgnored.turretAzimuth().in(Radians)
+                                        - shot.turretAzimuth().in(Radians))
+                        > 1e-3,
+                "the test can tell a rotated offset from an unrotated one");
+    }
+}

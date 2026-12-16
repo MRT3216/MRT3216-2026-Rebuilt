@@ -134,6 +134,11 @@ public final class FeedSequence {
                                 }),
                         Commands.parallel(
                                 decide, spindexerFeed.apply(feedThisLoop), kickerFeed.apply(feedThisLoop)))
+                .finallyDo(
+                        () -> {
+                            feed[0] = false;
+                            Logger.recordOutput("Shooter/Feed/Feeding", false);
+                        })
                 .withName("FeedSequence");
     }
 }

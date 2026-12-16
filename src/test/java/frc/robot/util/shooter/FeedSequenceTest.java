@@ -14,6 +14,7 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +45,11 @@ class FeedSequenceTest {
     private double kickerOut;
     private int feederLoops;
 
+    // Fake feeder subsystems. Like RobotContainer's stopHold() defaults, each one's default
+    // command sends 0 whenever nothing else owns it.
+    private SubsystemBase spindexer;
+    private SubsystemBase kicker;
+
     private Command sequence;
     private int clears;
     private int gateEvaluations;
@@ -63,7 +69,8 @@ class FeedSequenceTest {
                     } else {
                         kickerOut = out;
                     }
-                });
+                },
+                isSpindexer ? spindexer : kicker);
     }
 
     @BeforeEach
@@ -73,6 +80,11 @@ class FeedSequenceTest {
         DriverStationSim.setEnabled(true);
         DriverStationSim.notifyNewData();
         CommandScheduler.getInstance().cancelAll();
+        CommandScheduler.getInstance().unregisterAllSubsystems();
+        spindexer = new SubsystemBase() {};
+        kicker = new SubsystemBase() {};
+        spindexer.setDefaultCommand(Commands.run(() -> spindexerOut = 0.0, spindexer));
+        kicker.setDefaultCommand(Commands.run(() -> kickerOut = 0.0, kicker));
 
         now = 100.0;
         clockDriftPerRead = 0.0;
@@ -156,6 +168,7 @@ class FeedSequenceTest {
     @AfterEach
     void tearDown() {
         CommandScheduler.getInstance().cancelAll();
+        CommandScheduler.getInstance().unregisterAllSubsystems();
         DriverStationSim.setEnabled(false);
         DriverStationSim.notifyNewData();
     }
@@ -320,11 +333,12 @@ class FeedSequenceTest {
     void cancelStopsFeedersAndRescheduleStartsFresh() {
         start();
         assertTrue(feeding() || loopsToFeed(20) > 0);
+        assertTrue(spindexerOut > 0.0 && kickerOut > 0.0, "burst is running");
         CommandScheduler.getInstance().cancel(sequence);
-        double before = spindexerOut;
         step();
-        assertEquals(before, spindexerOut, "fake feeders stop executing once cancelled");
         assertTrue(!sequence.isScheduled());
+        assertEquals(0.0, spindexerOut, "spindexer sent a stop after cancel");
+        assertEquals(0.0, kickerOut, "kicker sent a stop after cancel");
         // Same command object, scheduled again: clears again and must re-earn the hold.
         start();
         assertEquals(2, clears);

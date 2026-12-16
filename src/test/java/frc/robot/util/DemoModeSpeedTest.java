@@ -215,4 +215,18 @@ class DemoModeSpeedTest {
                 DemoMode.limitSpeedUp(new Translation2d(0.29, 0.0), new Translation2d(-0.02, 0.0), 0.04);
         assertEquals(-0.02, small.getX(), 1e-9);
     }
+
+    @Test
+    void equalSpeedReversalIsLimited() {
+        Translation2d out =
+                DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(-0.30, 0.0), 0.04);
+        assertEquals(-0.04, out.getX(), 1e-9);
+    }
+
+    @Test
+    void liveFastSelectionIsRevokedByThePeriodicHookWhileTheGateIsClosed() {
+        DemoMode.setStoredSpeedModeForTest(SpeedMode.FAST);
+        DemoMode.periodic(); // Demo/AllowFast defaults to off
+        assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
+    }
 }

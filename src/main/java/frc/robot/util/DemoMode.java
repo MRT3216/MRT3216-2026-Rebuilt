@@ -53,12 +53,23 @@ public final class DemoMode {
     public static SpeedMode speedMode() {
         // Closing the FAST gate drops the stored selection too, so reopening it later does not bring
         // 80% back without another X press.
-        SpeedMode revoked = revokeFast(speedMode, allowFast.get());
+        SpeedMode revoked = revokeFast(speedMode, fastAllowed());
         if (revoked != speedMode) {
             speedMode = revoked;
             Logger.recordOutput("Demo/SpeedMode", speedMode.name());
         }
         return speedMode;
+    }
+
+    private static Boolean allowFastOverride = null;
+
+    private static boolean fastAllowed() {
+        return allowFastOverride != null ? allowFastOverride : allowFast.get();
+    }
+
+    /** Test hook: force the FAST gate open or closed; null goes back to the dashboard switch. */
+    static void setFastGateForTest(Boolean open) {
+        allowFastOverride = open;
     }
 
     /** Called every robot loop so closing the FAST gate drops FAST even if nothing is driving. */
@@ -73,7 +84,7 @@ public final class DemoMode {
 
     /** X button: SLOW and NORMAL toggle; with Demo/AllowFast on, SLOW, NORMAL, FAST cycle. */
     public static void cycleSpeedMode() {
-        speedMode = nextSpeedMode(speedMode(), allowFast.get());
+        speedMode = nextSpeedMode(speedMode(), fastAllowed());
         Logger.recordOutput("Demo/SpeedMode", speedMode.name());
     }
 

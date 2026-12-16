@@ -52,6 +52,14 @@ class DemoShotControlsTest {
         CommandScheduler.getInstance().getDefaultButtonLoop().clear();
 
         sim = new XboxControllerSim(PORT);
+        // Simulated joystick state outlives a test: release everything the last test left held.
+        sim.setRightTriggerAxis(0.0);
+        sim.setLeftTriggerAxis(0.0);
+        sim.setRightBumperButton(false);
+        sim.setBButton(false);
+        sim.setBackButton(false);
+        sim.notifyNewData();
+        DriverStation.refreshData();
         var pad = new CommandXboxController(PORT);
         canShoot = true;
         hasTarget = true;
@@ -77,6 +85,11 @@ class DemoShotControlsTest {
 
     @AfterEach
     void tearDown() {
+        sim.setRightTriggerAxis(0.0);
+        sim.setLeftTriggerAxis(0.0);
+        sim.setRightBumperButton(false);
+        sim.setBButton(false);
+        sim.setBackButton(false);
         CommandScheduler.getInstance().cancelAll();
         CommandScheduler.getInstance().getDefaultButtonLoop().clear();
         DriverStationSim.setEnabled(false);

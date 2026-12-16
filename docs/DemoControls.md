@@ -11,7 +11,7 @@ Daniel (Dec 13). Rohpa is matching it.
 | Right stick X | Rotate | |
 | **Back** | Arm / disarm the shooter (new for Rohpa; was A) | Nothing shoots until armed. Disable always disarms. |
 | **B** | Safe-stop (new) | Stops flywheel and feeder and disarms, from any state. Press it first if anything looks wrong. |
-| **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. Anubis loses the defence-LED button. |
+| **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. With `Demo/Enabled` off, X goes back to the defence LEDs. |
 | **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
 | **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed. B always wins over every other shooter button. |
@@ -32,7 +32,7 @@ Daniel (Dec 13). Rohpa is matching it.
 - Breathing red: disarmed. Red with blue segments: disarmed, tag in view.
 - Solid amber: armed. Amber with blue segments: armed, tag in view.
 - Solid green: aiming at the tag. White strobe: manual shot. Fast orange strobe: low battery.
-- Solid purple: demo gating is off (shooting not gated by arming).
+- Solid purple: demo gating is off (shooting not gated by arming). Purple with blue segments: gating off and tag in view.
 
 ## Where the robots differ
 

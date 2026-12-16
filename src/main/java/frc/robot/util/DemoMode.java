@@ -53,10 +53,18 @@ public final class DemoMode {
     public static SpeedMode speedMode() {
         // Closing the FAST gate drops the stored selection too, so reopening it later does not bring
         // 80% back without another X press.
-        if (speedMode == SpeedMode.FAST && !allowFast.get()) {
-            speedMode = SpeedMode.NORMAL;
-        }
+        speedMode = revokeFast(speedMode, allowFast.get());
         return speedMode;
+    }
+
+    /** Called every robot loop so closing the FAST gate drops FAST even if nothing is driving. */
+    public static void periodic() {
+        speedMode();
+    }
+
+    /** FAST is dropped to NORMAL while the gate is closed (pure, for tests). */
+    static SpeedMode revokeFast(SpeedMode stored, boolean fastAllowed) {
+        return stored == SpeedMode.FAST && !fastAllowed ? SpeedMode.NORMAL : stored;
     }
 
     /** X button: SLOW and NORMAL toggle; with Demo/AllowFast on, SLOW, NORMAL, FAST cycle. */
@@ -163,6 +171,11 @@ public final class DemoMode {
     public static Translation2d limitSpeedUp(
             Translation2d previous, Translation2d target, double maxDeltaPerLoop) {
         if (target.getNorm() <= previous.getNorm()) return target;
+        // Reversing: braking out of the old direction is immediate; only the speed-up in the new
+        // direction is limited, so measure it from standstill.
+        if (previous.getX() * target.getX() + previous.getY() * target.getY() < 0.0) {
+            previous = Translation2d.kZero;
+        }
         Translation2d delta = target.minus(previous);
         double len = delta.getNorm();
         if (len <= maxDeltaPerLoop) return target;

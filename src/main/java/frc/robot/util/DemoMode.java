@@ -192,6 +192,11 @@ public final class DemoMode {
         speedMode = mode;
     }
 
+    /** The stale-tag rumble: shooter armed (not just allowed), a held target, not seen for 2 s. */
+    public static boolean staleTagWarning(boolean armed, boolean hasTarget, boolean seenRecently) {
+        return armed && hasTarget && !seenRecently;
+    }
+
     public static boolean isShooterArmed() {
         return shooterArmed;
     }

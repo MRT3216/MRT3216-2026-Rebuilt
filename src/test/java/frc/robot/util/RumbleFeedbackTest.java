@@ -44,6 +44,28 @@ class RumbleFeedbackTest {
         now = 0.5;
         rumble.update();
         assertEquals(1.0, out); // still the warning
+        now = 1.0; // warning (0.8 s) is over; the rejected cue must not play afterwards
+        rumble.update();
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
+    }
+
+    @Test
+    void enabledTicksAdvanceTheCueAndTurnItOff() {
+        rumble.request(Priority.AIMING, 0.2, 0.1, 0.2);
+        now = 0.1;
+        rumble.tick(false);
+        assertEquals(1.0, out);
+        now = 0.25;
+        rumble.tick(false);
+        assertEquals(0.0, out);
+        now = 0.4;
+        rumble.tick(false);
+        assertEquals(1.0, out);
+        now = 0.6;
+        rumble.tick(false);
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
     }
 
     @Test

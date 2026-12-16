@@ -22,7 +22,6 @@ import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
-import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.DriveControlConstants;
 import frc.robot.subsystems.drive.Drive;
 import frc.robot.subsystems.shooter.ShooterConstants.HybridAimingConstants;
@@ -398,15 +397,6 @@ public class DriveCommands {
                             linearVelocity = linearVelocity.times(scalar);
                             driverOmega *= scalar;
 
-                            // Demo mode: the robot may not speed up faster than the speed mode allows
-                            // (slowing down is never limited). Off when demo mode is off.
-                            linearVelocity =
-                                    DemoMode.limitSpeedUp(
-                                            lastLinearVelocity[0],
-                                            linearVelocity,
-                                            DemoMode.accelPerSec() * Constants.loopPeriodSecs);
-                            lastLinearVelocity[0] = linearVelocity;
-
                             double headingOmega = 0.0;
                             boolean isAiming = aimEnabled.get();
 
@@ -472,11 +462,19 @@ public class DriveCommands {
                             // raw rad/s already.
                             double totalOmega = driverOmega * drive.getMaxAngularSpeedRadPerSec() + headingOmega;
 
-                            // Demo mode caps the total turn rate (driver plus heading assist) to the same
-                            // fraction of full speed as translation. Unchanged when demo mode is off.
-                            totalOmega =
-                                    DemoMode.capTurnRate(totalOmega, drive.getMaxAngularSpeedRadPerSec());
-                            Logger.recordOutput("Demo/SpeedScalar", DemoMode.speedScalar());
+                            // Demo mode: the robot may not speed up faster than the speed mode allows
+                            // (slowing down is never limited), and the total turn rate (driver plus
+                            // heading assist) is capped to the mode's fraction of full speed. Both are
+                            // unchanged when demo mode is off.
+                            DemoMode.ShapedDrive shaped =
+                                    DemoMode.shapeDrive(
+                                            lastLinearVelocity[0],
+                                            linearVelocity,
+                                            totalOmega,
+                                            drive.getMaxAngularSpeedRadPerSec());
+                            linearVelocity = shaped.linear();
+                            totalOmega = shaped.omega();
+                            lastLinearVelocity[0] = linearVelocity;
 
                             // Build field-relative chassis speeds
                             ChassisSpeeds speeds =

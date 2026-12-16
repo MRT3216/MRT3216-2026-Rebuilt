@@ -1,8 +1,9 @@
 package frc.robot.util;
 
-import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj.RobotController;
+import frc.robot.constants.Constants;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 
@@ -50,7 +51,11 @@ public final class DemoMode {
 
     /** The speed mode in effect: FAST falls back to NORMAL while the dashboard switch is off. */
     public static SpeedMode speedMode() {
-        if (speedMode == SpeedMode.FAST && !allowFast.get()) return SpeedMode.NORMAL;
+        // Closing the FAST gate drops the stored selection too, so reopening it later does not bring
+        // 80% back without another X press.
+        if (speedMode == SpeedMode.FAST && !allowFast.get()) {
+            speedMode = SpeedMode.NORMAL;
+        }
         return speedMode;
     }
 
@@ -75,7 +80,7 @@ public final class DemoMode {
      */
     public static double speedScalar() {
         if (!isEnabled()) return 1.0;
-        return speedMode().scalar * batteryScale(RobotController.getBatteryVoltage());
+        return scalarFor(speedMode(), RobotController.getBatteryVoltage());
     }
 
     /** Speed-up limit for the current mode (fraction of full speed per second); huge when demo is off. */
@@ -96,12 +101,48 @@ public final class DemoMode {
         return MathUtil.interpolate(kMinBatteryScale, 1.0, MathUtil.clamp(t, 0.0, 1.0));
     }
 
+    /** The drive request after the demo limits: field-relative fractions of full speed, and rad/s. */
+    public record ShapedDrive(Translation2d linear, double omega) {}
+
     /**
-     * Cap the total turn rate in demo mode; unchanged when demo mode is off. A non-finite request
-     * becomes 0.
+     * Apply the demo limits to this loop's drive request: speed-up limit on translation and a turn
+     * cap, both for the mode in effect. Logs the effective mode every loop.
      */
-    public static double capTurnRate(double omega, double maxAngularSpeed) {
-        return capTurnRate(omega, maxAngularSpeed, isEnabled(), speedScalar());
+    public static ShapedDrive shapeDrive(
+            Translation2d previous, Translation2d linear, double omega, double maxAngularSpeed) {
+        Logger.recordOutput("Demo/SpeedMode", speedMode().name());
+        Logger.recordOutput("Demo/SpeedScalar", speedScalar());
+        return shapeDrive(
+                previous,
+                linear,
+                omega,
+                maxAngularSpeed,
+                isEnabled(),
+                accelPerSec() * Constants.loopPeriodSecs,
+                speedScalar());
+    }
+
+    /** Pure version of {@link #shapeDrive(Translation2d, Translation2d, double, double)}. */
+    static ShapedDrive shapeDrive(
+            Translation2d previous,
+            Translation2d linear,
+            double omega,
+            double maxAngularSpeed,
+            boolean demoOn,
+            double maxDeltaPerLoop,
+            double scalar) {
+        Translation2d safeLinear =
+                Double.isFinite(linear.getX()) && Double.isFinite(linear.getY())
+                        ? linear
+                        : Translation2d.kZero;
+        Translation2d limited =
+                demoOn ? limitSpeedUp(previous, safeLinear, maxDeltaPerLoop) : safeLinear;
+        return new ShapedDrive(limited, capTurnRate(omega, maxAngularSpeed, demoOn, scalar));
+    }
+
+    /** Speed scalar for a mode and battery voltage (the pure core of {@link #speedScalar()}). */
+    static double scalarFor(SpeedMode mode, double volts) {
+        return mode.scalar * batteryScale(volts);
     }
 
     static double capTurnRate(double omega, double maxAngularSpeed, boolean demoOn, double scalar) {
@@ -146,6 +187,7 @@ public final class DemoMode {
         setArmed(false);
         speedMode = SpeedMode.NORMAL;
         ManualShotPresets.onDisable();
+        Logger.recordOutput("Demo/SpeedMode", speedMode.name());
     }
 
     public static void setArmed(boolean armed) {

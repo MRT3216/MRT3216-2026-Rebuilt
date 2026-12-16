@@ -335,6 +335,9 @@ class FeedSequenceTest {
         assertTrue(feeding() || loopsToFeed(20) > 0);
         assertTrue(spindexerOut > 0.0 && kickerOut > 0.0, "burst is running");
         CommandScheduler.getInstance().cancel(sequence);
+        // The scheduler queues the stop defaults at the end of the next run and executes them on
+        // the one after, the same one-loop handoff as RobotContainer's stopHold() defaults.
+        step();
         step();
         assertTrue(!sequence.isScheduled());
         assertEquals(0.0, spindexerOut, "spindexer sent a stop after cancel");

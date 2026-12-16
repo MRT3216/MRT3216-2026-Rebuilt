@@ -275,4 +275,19 @@ class DemoModeSpeedTest {
         assertEquals(0.9, out.linear().getX());
         assertEquals(3.0, out.omega());
     }
+
+    @Test
+    void nonFinitePreviousCommandFromDemoOffDoesNotPoisonTheNextLoop() {
+        var out =
+                DemoMode.shapeDrive(
+                        new Translation2d(Double.NaN, Double.POSITIVE_INFINITY),
+                        new Translation2d(0.3, 0.1),
+                        1.0,
+                        kMaxAngular,
+                        true,
+                        0.06,
+                        0.5);
+        assertTrue(Double.isFinite(out.linear().getX()) && Double.isFinite(out.linear().getY()));
+        assertTrue(out.linear().getNorm() <= 0.06 + 1e-9);
+    }
 }

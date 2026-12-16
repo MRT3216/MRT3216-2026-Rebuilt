@@ -162,7 +162,13 @@ public final class DemoMode {
                 Double.isFinite(linear.getX()) && Double.isFinite(linear.getY())
                         ? linear
                         : Translation2d.kZero;
-        Translation2d limited = limitSpeedUp(previous, safeLinear, maxDeltaPerLoop);
+        // The previous command can be non-finite if demo mode was off (requests pass through
+        // untouched there); start the limiter from standstill instead of propagating it.
+        Translation2d safePrevious =
+                Double.isFinite(previous.getX()) && Double.isFinite(previous.getY())
+                        ? previous
+                        : Translation2d.kZero;
+        Translation2d limited = limitSpeedUp(safePrevious, safeLinear, maxDeltaPerLoop);
         return new ShapedDrive(limited, capTurnRate(omega, maxAngularSpeed, demoOn, scalar));
     }
 

@@ -96,15 +96,17 @@ public final class ManualShotPresets {
         return commissionedOverride != null ? commissionedOverride : commissioned.get();
     }
 
+    /** True only when the presets are commissioned and every value of this preset is finite. */
+    public static boolean canRun(Preset preset) {
+        return isCommissioned() && preset.valid();
+    }
+
     /**
      * The flywheel speed the manual shot may actually request: 0 (no spin-up, no feeding) unless the
      * presets are commissioned and every value of the preset is a finite number.
      */
     public static double effectiveRpm(Preset preset) {
-        if (!isCommissioned() || !preset.valid()) {
-            return 0.0;
-        }
-        return preset.rpm();
+        return canRun(preset) ? preset.rpm() : 0.0;
     }
 
     private static Preset selected = Preset.SHORT;

@@ -420,7 +420,15 @@ public class RobotContainer {
                                             shot[1] = preset.hoodDeg();
                                             shot[2] = ManualShotPresets.effectiveRpm(preset);
                                             Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
-                                        }));
+                                        })
+                                // Turning the commissioning switch off ends a running shot.
+                                .onlyWhile(ManualShotPresets::isCommissioned)
+                                // RB is a complete no-op (no kicker clear, no turret or hood move)
+                                // while uncommissioned or when the selected preset has a bad value.
+                                .unless(
+                                        () ->
+                                                !ManualShotPresets.canRun(
+                                                        ManualShotPresets.selected())));
         // LEDs and rumble follow the commands that are actually running.
         Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);

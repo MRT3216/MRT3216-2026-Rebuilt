@@ -52,6 +52,7 @@ import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DutyCycleEncoder;
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Robot;
@@ -236,6 +237,10 @@ public class TurretSubsystem extends SubsystemBase {
             Optional<Angle> crtResult = attemptCRTSolve();
             if (crtResult.isPresent()) {
                 startingPosition = crtResult.get();
+                positionTrusted = true;
+            } else if (RobotBase.isSimulation()) {
+                // Sim has no absolute encoders, so the solve always fails there. The sim turret
+                // starts exactly at kStartingPosition, so that position is the truth in sim.
                 positionTrusted = true;
             } else {
                 DriverStation.reportWarning(

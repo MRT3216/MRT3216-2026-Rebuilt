@@ -241,24 +241,32 @@ class DemoModeSpeedTest {
     }
 
     @Test
-    void sidewaysTurnAtTheSameSpeedIsLimited() {
+    void sidewaysTurnStartsFromStandstillAlongTheNewDirection() {
         Translation2d out =
                 DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(0.0, 0.30), 0.04);
-        // moved at most 0.04 from the old velocity
-        assertTrue(out.minus(new Translation2d(0.30, 0.0)).getNorm() <= 0.04 + 1e-9);
-        assertTrue(out.getY() > 0.0 && out.getY() < 0.30);
+        assertEquals(0.0, out.getX(), 1e-9);
+        assertEquals(0.04, out.getY(), 1e-9);
     }
 
     @Test
-    void nearPerpendicularSlowerTurnIsLimitedFromTheScaledOldVelocity() {
-        Translation2d out =
-                DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(0.0, 0.20), 0.04);
-        // base is the old velocity scaled to 0.20 (0.20, 0), then moved at most 0.04 toward target
-        assertTrue(out.minus(new Translation2d(0.20, 0.0)).getNorm() <= 0.04 + 1e-9);
-        // and it makes progress toward the requested sideways velocity
-        assertTrue(out.getY() > 0.0);
-        assertTrue(out.minus(new Translation2d(0.0, 0.20)).getNorm()
-                < new Translation2d(0.20, 0.0).minus(new Translation2d(0.0, 0.20)).getNorm());
+    void limiterIsContinuousAcrossThePerpendicularBoundary() {
+        Translation2d before =
+                DemoMode.limitSpeedUp(
+                        new Translation2d(0.30, 0.0), new Translation2d(0.001, 0.30), 0.04);
+        Translation2d after =
+                DemoMode.limitSpeedUp(
+                        new Translation2d(0.30, 0.0), new Translation2d(-0.001, 0.30), 0.04);
+        assertTrue(before.minus(after).getNorm() < 0.01);
+    }
+
+    @Test
+    void partlyForwardTurnKeepsTheAlongComponent() {
+        // 45 degrees from the old direction: 0.30 * cos(45) along the new direction, plus the step.
+        Translation2d target = new Translation2d(0.2, 0.2);
+        Translation2d out = DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), target, 0.04);
+        double along = 0.30 * Math.cos(Math.PI / 4);
+        assertEquals(along + 0.04, out.getNorm(), 1e-9);
+        assertEquals(Math.PI / 4, Math.atan2(out.getY(), out.getX()), 1e-9);
     }
 
     @Test

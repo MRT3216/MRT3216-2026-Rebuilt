@@ -196,23 +196,16 @@ public final class DemoMode {
      */
     public static Translation2d limitSpeedUp(
             Translation2d previous, Translation2d target, double maxDeltaPerLoop) {
-        // The part of the old velocity that the new request gives up is free (braking is never
-        // limited): scale the old velocity down to the new speed, or to nothing when the request
-        // points backwards. Only the change from that base is limited, so a sideways turn at the
-        // same speed or a reversal is slewed too, while stopping and slowing stay immediate.
-        Translation2d base;
-        if (previous.getX() * target.getX() + previous.getY() * target.getY() < 0.0) {
-            base = Translation2d.kZero;
-        } else if (previous.getNorm() > target.getNorm()) {
-            base = previous.times(target.getNorm() / previous.getNorm());
-        } else {
-            base = previous;
-        }
-        previous = base;
-        Translation2d delta = target.minus(previous);
-        double len = delta.getNorm();
-        if (len <= maxDeltaPerLoop) return target;
-        return previous.plus(delta.times(maxDeltaPerLoop / len));
+        // Start from the part of the old velocity that points along the new request (never
+        // negative) and limit the speed-up from there, along the new direction. Slowing in the same
+        // direction is immediate; a sideways or reversed request starts from standstill. This is
+        // continuous in the request direction, so there is no jump at 90 degrees.
+        double targetSpeed = target.getNorm();
+        if (targetSpeed <= 1e-9) return target;
+        Translation2d direction = target.div(targetSpeed);
+        double along = Math.max(0.0, previous.getX() * direction.getX() + previous.getY() * direction.getY());
+        if (targetSpeed <= along + maxDeltaPerLoop) return target;
+        return direction.times(along + maxDeltaPerLoop);
     }
 
     /** Test hook: set the stored mode without going through the dashboard gate. */

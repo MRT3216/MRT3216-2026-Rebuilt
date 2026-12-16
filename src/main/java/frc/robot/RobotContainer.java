@@ -390,7 +390,12 @@ public class RobotContainer {
 
         // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
         // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.
-        driverController.x().onTrue(Commands.runOnce(DemoMode::cycleSpeedMode));
+        // With Demo/Enabled off, X keeps its old job: the defence LEDs while held.
+        Trigger demoOn = new Trigger(DemoMode::isEnabled);
+        driverController.x().and(demoOn).onTrue(Commands.runOnce(DemoMode::cycleSpeedMode));
+        Trigger defenceButton = driverController.x().and(demoOn.negate());
+        defenceButton.onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true));
+        defenceButton.onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —

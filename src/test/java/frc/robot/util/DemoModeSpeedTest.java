@@ -194,4 +194,25 @@ class DemoModeSpeedTest {
         assertTrue(Double.isFinite(out.linear().getX()) && Double.isFinite(out.linear().getY()));
         assertTrue(Double.isFinite(out.omega()));
     }
+
+    @Test
+    void closingTheGateRevokesFastAndReopeningDoesNotRestoreIt() {
+        SpeedMode stored = DemoMode.revokeFast(SpeedMode.FAST, false);
+        assertEquals(SpeedMode.NORMAL, stored);
+        assertEquals(SpeedMode.NORMAL, DemoMode.revokeFast(stored, true));
+        assertEquals(SpeedMode.FAST, DemoMode.revokeFast(SpeedMode.FAST, true));
+        assertEquals(SpeedMode.SLOW, DemoMode.revokeFast(SpeedMode.SLOW, false));
+    }
+
+    @Test
+    void reversalBrakesAtOnceAndOnlyTheNewDirectionIsLimited() {
+        Translation2d out =
+                DemoMode.limitSpeedUp(new Translation2d(0.29, 0.0), new Translation2d(-0.30, 0.0), 0.04);
+        assertEquals(-0.04, out.getX(), 1e-9);
+        assertEquals(0.0, out.getY(), 1e-9);
+        // A smaller reverse request is still not faster than the limit allows.
+        Translation2d small =
+                DemoMode.limitSpeedUp(new Translation2d(0.29, 0.0), new Translation2d(-0.02, 0.0), 0.04);
+        assertEquals(-0.02, small.getX(), 1e-9);
+    }
 }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.HAL;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -45,6 +46,8 @@ class DemoShotControlsTest {
         DriverStationSim.setDsAttached(true);
         DriverStationSim.setEnabled(true);
         DriverStationSim.notifyNewData();
+        DriverStation.refreshData();
+        assertTrue(DriverStation.isEnabled());
         CommandScheduler.getInstance().cancelAll();
         CommandScheduler.getInstance().getDefaultButtonLoop().clear();
 
@@ -82,6 +85,7 @@ class DemoShotControlsTest {
 
     private void step() {
         DriverStationSim.notifyNewData();
+        DriverStation.refreshData();
         CommandScheduler.getInstance().run();
     }
 

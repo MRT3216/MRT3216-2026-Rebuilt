@@ -1,6 +1,7 @@
 package frc.robot.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.util.ManualShotPresets.Preset;
@@ -87,6 +88,25 @@ class ManualShotPresetsTest {
                 assertEquals(p.rpm(), ManualShotPresets.effectiveRpm(p));
                 assertTrue(ManualShotPresets.effectiveRpm(p) > 0.0);
             }
+        } finally {
+            ManualShotPresets.setCommissionedForTest(null);
+        }
+    }
+
+    @Test
+    void canRunFollowsTheCommissioningSwitch() {
+        try {
+            ManualShotPresets.setCommissionedForTest(false);
+            for (Preset p : Preset.values()) {
+                assertFalse(ManualShotPresets.canRun(p));
+            }
+            ManualShotPresets.setCommissionedForTest(true);
+            for (Preset p : Preset.values()) {
+                assertTrue(ManualShotPresets.canRun(p));
+            }
+            // Switching it off again (even mid-shot) turns canRun false at once.
+            ManualShotPresets.setCommissionedForTest(false);
+            assertFalse(ManualShotPresets.canRun(Preset.SHORT));
         } finally {
             ManualShotPresets.setCommissionedForTest(null);
         }

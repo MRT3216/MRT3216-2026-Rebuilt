@@ -35,13 +35,12 @@ class DemoModeSpeedTest {
     }
 
     @Test
-    void batteryScaleIsFullAboveThresholdAndFallsToTheFloor() {
-        assertEquals(1.0, DemoMode.batteryScale(12.5));
-        assertEquals(1.0, DemoMode.batteryScale(DemoMode.kFullSpeedVolts));
-        assertEquals(DemoMode.kMinBatteryScale, DemoMode.batteryScale(DemoMode.kMinSpeedVolts), 1e-9);
-        assertEquals(DemoMode.kMinBatteryScale, DemoMode.batteryScale(7.0), 1e-9);
-        double mid = DemoMode.batteryScale((DemoMode.kFullSpeedVolts + DemoMode.kMinSpeedVolts) / 2);
-        assertTrue(mid > DemoMode.kMinBatteryScale && mid < 1.0);
+    void batteryScaleHasFixedThresholdsAndALinearFall() {
+        assertEquals(1.0, DemoMode.batteryScale(12.5), 1e-9);
+        assertEquals(1.0, DemoMode.batteryScale(10.5), 1e-9);
+        assertEquals(0.8, DemoMode.batteryScale(9.75), 1e-9);
+        assertEquals(0.6, DemoMode.batteryScale(9.0), 1e-9);
+        assertEquals(0.6, DemoMode.batteryScale(7.0), 1e-9);
     }
 
     @Test
@@ -71,7 +70,10 @@ class DemoModeSpeedTest {
     }
 
     @Test
-    void onDisableResetsSpeedModeToNormal() {
+    void onDisableResetsASelectedModeToNormal() {
+        DemoMode.onDisable();
+        DemoMode.cycleSpeedMode(); // NORMAL -> SLOW (FAST is not allowed by default)
+        assertEquals(SpeedMode.SLOW, DemoMode.speedMode());
         DemoMode.onDisable();
         assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
     }
@@ -97,5 +99,99 @@ class DemoModeSpeedTest {
         assertEquals(0.0, DemoMode.capTurnRate(Double.NaN, 5.0, true, 0.3));
         assertEquals(0.0, DemoMode.capTurnRate(Double.POSITIVE_INFINITY, 5.0, false, 1.0));
         assertEquals(0.0, DemoMode.capTurnRate(2.0, 5.0, true, Double.NaN));
+    }
+
+    // --- The drive path: shapeDrive is what DriveCommands calls every loop. ---
+
+    private static final double kMaxAngular = 5.0;
+    private static final double kDt = 0.02;
+
+    @Test
+    void driveStepLimitsSpeedUpUsingTheModeRate() {
+        var slow =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero,
+                        new Translation2d(0.3, 0.0),
+                        0.0,
+                        kMaxAngular,
+                        true,
+                        SpeedMode.SLOW.accelPerSec * kDt,
+                        SpeedMode.SLOW.scalar);
+        assertEquals(SpeedMode.SLOW.accelPerSec * kDt, slow.linear().getNorm(), 1e-9);
+        var normal =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero,
+                        new Translation2d(0.3, 0.0),
+                        0.0,
+                        kMaxAngular,
+                        true,
+                        SpeedMode.NORMAL.accelPerSec * kDt,
+                        SpeedMode.NORMAL.scalar);
+        assertTrue(normal.linear().getNorm() > slow.linear().getNorm());
+    }
+
+    @Test
+    void driveStepCapsHeadingAssistedTurnRateToTheModeAndBattery() {
+        // Heading assist asks for 4 rad/s on top of the driver: capped to the mode's fraction.
+        double sag = DemoMode.scalarFor(SpeedMode.NORMAL, 9.0); // 0.5 * 0.6 = 0.3
+        var out =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero,
+                        Translation2d.kZero,
+                        4.0,
+                        kMaxAngular,
+                        true,
+                        SpeedMode.NORMAL.accelPerSec * kDt,
+                        sag);
+        assertEquals(0.3 * kMaxAngular, out.omega(), 1e-9);
+        // A healthy battery allows more.
+        double healthy = DemoMode.scalarFor(SpeedMode.NORMAL, 12.0);
+        var out2 =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero,
+                        Translation2d.kZero,
+                        4.0,
+                        kMaxAngular,
+                        true,
+                        SpeedMode.NORMAL.accelPerSec * kDt,
+                        healthy);
+        assertEquals(0.5 * kMaxAngular, out2.omega(), 1e-9);
+    }
+
+    @Test
+    void driveStepIsUntouchedWithDemoModeOff() {
+        var target = new Translation2d(0.9, 0.0);
+        var out = DemoMode.shapeDrive(Translation2d.kZero, target, 9.0, kMaxAngular, false, 0.001, 0.3);
+        assertEquals(target, out.linear());
+        assertEquals(9.0, out.omega(), 1e-9);
+    }
+
+    @Test
+    void driveStepNeverSlowsAStopRequest() {
+        var out =
+                DemoMode.shapeDrive(
+                        new Translation2d(0.5, 0.0),
+                        Translation2d.kZero,
+                        0.0,
+                        kMaxAngular,
+                        true,
+                        SpeedMode.SLOW.accelPerSec * kDt,
+                        SpeedMode.SLOW.scalar);
+        assertEquals(Translation2d.kZero, out.linear());
+    }
+
+    @Test
+    void driveStepKeepsNonFiniteRequestsFinite() {
+        var out =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero,
+                        new Translation2d(Double.NaN, 0.2),
+                        Double.NaN,
+                        kMaxAngular,
+                        true,
+                        0.06,
+                        0.5);
+        assertTrue(Double.isFinite(out.linear().getX()) && Double.isFinite(out.linear().getY()));
+        assertTrue(Double.isFinite(out.omega()));
     }
 }

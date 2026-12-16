@@ -24,6 +24,7 @@ import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
+import frc.robot.commands.DemoRoutines;
 import frc.robot.commands.DriveCommands;
 import frc.robot.constants.Constants;
 import frc.robot.constants.FieldConstants;
@@ -211,6 +212,9 @@ public class RobotContainer {
         // Demo target: lock onto one chosen AprilTag (Demo/TargetTagId on the dashboard).
         tagTarget = new TagTargetTracker(drive::getPose);
         vision.setTagTracker(tagTarget);
+        // In demo mode the demo tag is not where the field layout puts that ID, so its pose estimates
+        // would drag the robot's pose and heading. The routines and tracker need only odometry.
+        vision.setPoseFusionEnabled(() -> !DemoMode.isEnabled());
 
         // Register auto commands
         NamedCommands.registerCommand("Run Intake", intakeSystem.dutyCycleIntake());
@@ -246,11 +250,17 @@ public class RobotContainer {
     // endregion
 
     /** Pick a manual preset and give a short rumble tick as confirmation. */
-    private Command selectPreset(ManualShotPresets.Preset preset) {
+    private Command cyclePreset() {
         return Commands.runOnce(
                 () -> {
-                    ManualShotPresets.select(preset);
-                    rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.08);
+                    ManualShotPresets.Preset p = ManualShotPresets.cycle();
+                    // One tick per step: SHORT 1, MEDIUM 2, FAR 3.
+                    int ticks = p.ordinal() + 1;
+                    double[] pattern = new double[ticks * 2 - 1];
+                    for (int i = 0; i < pattern.length; i++) {
+                        pattern[i] = 0.08;
+                    }
+                    rumble.request(RumbleFeedback.Priority.TAG_SEEN, pattern);
                 });
     }
 
@@ -369,10 +379,12 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
      * shoot (needs armed and a recent tag sighting), LT = aim only, RB = manual crowd shot with the
-     * D-pad preset (armed only), LB = intake, Y = eject and unjam, A = agitate, B = safe-stop, X =
-     * speed mode.
+     * preset picked by right stick click (armed only), LB = intake, Y = eject and unjam, A = agitate,
+     * B = safe-stop, X = speed mode, D-pad (hold) = demo routines: Up orbit, Down step-back, Left seek
+     * and volley, Right pirouette (armed only).
      */
     private DemoShotControls shotControls;
+    private DemoRoutines demoRoutines;
 
     private void configureRealButtonBindings() {
         final java.util.function.Supplier<edu.wpi.first.math.geometry.Translation3d> demoTarget =
@@ -380,7 +392,7 @@ public class RobotContainer {
 
         // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
         // they can be tested without hardware.
-        // The preset is read once when the manual shot starts, so D-pad or dashboard edits during a
+        // The preset is read once when the manual shot starts, so preset clicks or dashboard edits during a
         // shot do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
         final double[] shot = new double[3];
         shotControls =
@@ -434,14 +446,56 @@ public class RobotContainer {
         Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);
 
-        // D-pad: pick the manual preset. Down = SHORT, Right = MEDIUM, Up = FAR.
-        driverController
-                .povDown()
-                .onTrue(selectPreset(ManualShotPresets.Preset.SHORT));
-        driverController
-                .povRight()
-                .onTrue(selectPreset(ManualShotPresets.Preset.MEDIUM));
-        driverController.povUp().onTrue(selectPreset(ManualShotPresets.Preset.FAR));
+        // Right stick click: step the manual preset SHORT, MEDIUM, FAR, SHORT. The rumble ticks
+        // once for SHORT, twice for MEDIUM, three times for FAR.
+        driverController.rightStick().onTrue(cyclePreset());
+
+        // D-pad: hold-to-run demo routines off the demo tag (see DemoRoutines). Up = orbit,
+        // Down = step-back, Left = seek and volley, Right = pirouette. Each needs the shooter armed
+        // and a fresh press with B up; release, B (safe-stop disarms) or the leash stops it.
+        demoRoutines =
+                new DemoRoutines(
+                        drive,
+                        tagTarget,
+                        () ->
+                                shooterSystem.hybridAimAndShoot(
+                                        () -> drive.getPose(),
+                                        () -> drive.getChassisSpeeds(),
+                                        demoTarget,
+                                        3,
+                                        ShootingLookupTable.Mode.HUB,
+                                        () -> currentShootMode),
+                        () ->
+                                shooterSystem.hybridAim(
+                                        () -> drive.getPose(),
+                                        () -> drive.getChassisSpeeds(),
+                                        demoTarget,
+                                        3,
+                                        ShootingLookupTable.Mode.HUB,
+                                        () -> currentShootMode),
+                        DemoMode::canShoot);
+        java.util.function.BooleanSupplier routineBlocked =
+                () -> driverController.b().getAsBoolean() || !DemoMode.canShoot();
+        HoldUnlessBlocked.bind(
+                driverController.povUp(),
+                routineBlocked,
+                demoRoutines.build(DemoRoutines.Routine.ORBIT),
+                null);
+        HoldUnlessBlocked.bind(
+                driverController.povDown(),
+                routineBlocked,
+                demoRoutines.build(DemoRoutines.Routine.STEP_BACK),
+                null);
+        HoldUnlessBlocked.bind(
+                driverController.povLeft(),
+                routineBlocked,
+                demoRoutines.build(DemoRoutines.Routine.SEEK_AND_VOLLEY),
+                null);
+        HoldUnlessBlocked.bind(
+                driverController.povRight(),
+                routineBlocked,
+                demoRoutines.build(DemoRoutines.Routine.PIROUETTE),
+                null);
 
         // B: safe-stop. Disarms, stops the flywheel, kicker, spindexer and intake, and cancels any shot.
         driverController

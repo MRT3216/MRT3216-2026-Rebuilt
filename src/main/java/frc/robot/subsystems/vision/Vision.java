@@ -38,6 +38,18 @@ public class Vision extends SubsystemBase {
 
     private TagTargetTracker tagTracker = null;
 
+    /** Vision pose fusion runs only while this is true (see {@link #setPoseFusionEnabled}). */
+    private java.util.function.BooleanSupplier poseFusionEnabled = () -> true;
+
+    /**
+     * Gate for sending pose estimates to the drivetrain. The demo bot turns it off while demo mode is
+     * on: the demo tag on the can is not where the field layout says that ID is, so fusing it would
+     * pull the pose (and heading) to the wrong place. The demo tag tracker needs only odometry.
+     */
+    public void setPoseFusionEnabled(java.util.function.BooleanSupplier enabled) {
+        this.poseFusionEnabled = enabled;
+    }
+
     /** Optional: feeds every camera's tag sightings to the demo tag target tracker. */
     public void setTagTracker(TagTargetTracker tracker) {
         this.tagTracker = tracker;
@@ -121,6 +133,9 @@ public class Vision extends SubsystemBase {
         allTagPoses.clear();
         allRobotPosesAccepted.clear();
 
+        boolean fuse = poseFusionEnabled.getAsBoolean();
+        Logger.recordOutput("Vision/Summary/PoseFusionEnabled", fuse);
+
         // Loop over cameras
         for (int cameraIndex = 0; cameraIndex < io.length; cameraIndex++) {
             // Update disconnected alert
@@ -171,7 +186,8 @@ public class Vision extends SubsystemBase {
                     angularStdDev *= cameraStdDevFactors[cameraIndex];
                 }
 
-                // Send vision observation
+                // Send vision observation (unless fusion is gated off, e.g. demo mode)
+                if (!fuse) continue;
                 consumer.accept(
                         observation.pose().toPose2d(),
                         observation.timestamp(),

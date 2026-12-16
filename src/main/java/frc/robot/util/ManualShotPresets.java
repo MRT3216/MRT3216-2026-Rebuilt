@@ -131,6 +131,21 @@ public final class ManualShotPresets {
         Logger.recordOutput("Demo/Preset/Selected", preset.name());
     }
 
+    /** The preset after {@code preset} in the cycle SHORT, MEDIUM, FAR, SHORT (pure, for tests). */
+    public static Preset next(Preset preset) {
+        return switch (preset) {
+            case SHORT -> Preset.MEDIUM;
+            case MEDIUM -> Preset.FAR;
+            case FAR -> Preset.SHORT;
+        };
+    }
+
+    /** Right stick click: step to the next preset and return it. */
+    public static Preset cycle() {
+        select(next(selected));
+        return selected;
+    }
+
     /** Back to the gentlest preset on every disable. */
     public static void onDisable() {
         select(Preset.SHORT);

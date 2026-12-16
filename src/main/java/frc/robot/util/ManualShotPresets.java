@@ -2,6 +2,7 @@ package frc.robot.util;
 
 import edu.wpi.first.math.MathUtil;
 import org.littletonrobotics.junction.Logger;
+import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 import org.littletonrobotics.junction.networktables.LoggedNetworkNumber;
 
 /**
@@ -60,6 +61,13 @@ public final class ManualShotPresets {
             return clampTurretDeg(turretDeg.get());
         }
 
+        /** False if any of this preset's three dashboard values is NaN or infinite. */
+        public boolean valid() {
+            return Double.isFinite(turretDeg.get())
+                    && Double.isFinite(hoodDeg.get())
+                    && Double.isFinite(rpm.get());
+        }
+
         public double rpm() {
             return clampRpm(rpm.get());
         }
@@ -67,6 +75,36 @@ public final class ManualShotPresets {
         public double hoodDeg() {
             return clampHoodDeg(hoodDeg.get());
         }
+    }
+
+    /**
+     * The preset values are placeholders until someone tunes them on the robot. Until the dashboard
+     * switch {@code Demo/ManualShotCommissioned} is turned on, the manual shot asks for 0 RPM, so the
+     * flywheel stays off and nothing is ever fed.
+     */
+    private static final LoggedNetworkBoolean commissioned =
+            new LoggedNetworkBoolean("Demo/ManualShotCommissioned", false);
+
+    private static Boolean commissionedOverride = null;
+
+    /** Test hook: null goes back to the dashboard value. */
+    static void setCommissionedForTest(Boolean value) {
+        commissionedOverride = value;
+    }
+
+    public static boolean isCommissioned() {
+        return commissionedOverride != null ? commissionedOverride : commissioned.get();
+    }
+
+    /**
+     * The flywheel speed the manual shot may actually request: 0 (no spin-up, no feeding) unless the
+     * presets are commissioned and every value of the preset is a finite number.
+     */
+    public static double effectiveRpm(Preset preset) {
+        if (!isCommissioned() || !preset.valid()) {
+            return 0.0;
+        }
+        return preset.rpm();
     }
 
     private static Preset selected = Preset.SHORT;

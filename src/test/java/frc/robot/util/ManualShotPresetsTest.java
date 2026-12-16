@@ -74,4 +74,21 @@ class ManualShotPresetsTest {
         DemoMode.onDisable();
         assertEquals(Preset.SHORT, ManualShotPresets.selected());
     }
+
+    @Test
+    void manualShotRpmIsZeroUntilCommissioned() {
+        ManualShotPresets.setCommissionedForTest(false);
+        try {
+            for (Preset p : Preset.values()) {
+                assertEquals(0.0, ManualShotPresets.effectiveRpm(p));
+            }
+            ManualShotPresets.setCommissionedForTest(true);
+            for (Preset p : Preset.values()) {
+                assertEquals(p.rpm(), ManualShotPresets.effectiveRpm(p));
+                assertTrue(ManualShotPresets.effectiveRpm(p) > 0.0);
+            }
+        } finally {
+            ManualShotPresets.setCommissionedForTest(null);
+        }
+    }
 }

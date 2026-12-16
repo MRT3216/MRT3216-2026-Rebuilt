@@ -14,7 +14,7 @@ Daniel (Dec 13). Rohpa is matching it.
 | **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. With `Demo/Enabled` off, X goes back to the defence LEDs. |
 | **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a fresh RT press with a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
-| **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed (when `Demo/Enabled` is on). B always wins over every other shooter button. |
+| **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed (when `Demo/Enabled` is on). **Does nothing (0 RPM, no feeding) until the dashboard switch `Demo/ManualShotCommissioned` is turned on** after the presets are tuned; a preset with a NaN value also stays at 0 RPM. B always wins over every other shooter button. |
 | **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | SHORT is selected after every disable. The selection is logged and gives a rumble tick; it is not shown on the LEDs yet. Hard maximums in code (3600 RPM, 14 degree hood). Values are placeholders to tune on the robot. |
 | **LB** (hold) | Intake (new for Anubis; was LT) | |
 | **Y** | Eject / unjam (new for Anubis; was LB and B) | |

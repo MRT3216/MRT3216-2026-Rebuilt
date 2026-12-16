@@ -282,7 +282,13 @@ public class RobotContainer {
                         () -> -driverController.getLeftY(),
                         () -> -driverController.getLeftX(),
                         () -> -driverController.getRightX(),
-                        () -> demoTarget().toTranslation2d(),
+                        () ->
+                                // Demo bindings use the shared last-seen tag; other modes keep the
+                                // original behavior (live tag, hub when none is in view).
+                                (shotControls != null
+                                                ? demoTarget()
+                                                : tagTarget.getTarget().orElse(hubTarget()))
+                                        .toTranslation2d(),
                         () -> drive.getPose(),
                         // The real demo bindings turn the drivetrain only while a tag shot or the LT
                         // aim is actually running; other modes keep the raw trigger behavior.
@@ -412,7 +418,7 @@ public class RobotContainer {
                                             var preset = ManualShotPresets.selected();
                                             shot[0] = preset.turretDeg();
                                             shot[1] = preset.hoodDeg();
-                                            shot[2] = preset.rpm();
+                                            shot[2] = ManualShotPresets.effectiveRpm(preset);
                                             Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
                                         }));
         // LEDs and rumble follow the commands that are actually running.

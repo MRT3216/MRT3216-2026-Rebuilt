@@ -51,14 +51,18 @@ class HybridTurretUtilTest {
         assertEquals(3.0 * rx, v[1], kEps);
     }
 
-    // --- Full solver regressions: production frame conversion, turret offset and HUB table ---
+    // --- Full solver regressions: production entry point, turret offset and HUB table ---
 
     private static final Translation3d kTarget = new Translation3d(8.0, 4.0, 2.0);
     private static final ShootingLookupTable kHub = new ShootingLookupTable(ShootingLookupTable.Mode.HUB);
 
+    /**
+     * The production path: every ShooterSystem command passes {@code drive.getChassisSpeeds()}
+     * (robot-relative) straight into this method, which does the frame conversion itself.
+     */
     private static HybridTurretUtil.ShotSolution moving(Pose2d pose, ChassisSpeeds robotRelative) {
-        var field = HybridTurretUtil.fieldRelativeSpeeds(robotRelative, pose.getRotation());
-        return HybridTurretUtil.computeMovingShot(pose, field, kTarget, 10, Meters.of(0.001), kHub);
+        return HybridTurretUtil.computeMovingShotFromRobotSpeeds(
+                pose, robotRelative, kTarget, 10, Meters.of(0.001), kHub);
     }
 
     private static HybridTurretUtil.ShotSolution still(Pose2d pose) {

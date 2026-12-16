@@ -202,6 +202,16 @@ public class KickerSubsystem extends SubsystemBase {
         return setVelocity(() -> RPM.of(kTunableKickerRPM.get())).withName("Kicker_FeedShooter");
     }
 
+    /**
+     * Feeds the shooter on loops where {@code feed} is true and holds 0 RPM otherwise. The
+     * supplier is read in the same loop the output is set, so a "stop" decision takes effect that
+     * loop (unlike ending {@link #feedShooter()} through a race, which runs one more loop).
+     */
+    public Command feedShooterWhen(java.util.function.BooleanSupplier feed) {
+        return setVelocity(() -> RPM.of(feed.getAsBoolean() ? kTunableKickerRPM.get() : 0.0))
+                .withName("Kicker_FeedShooterWhen");
+    }
+
     /** Convenience helper: run the kicker in reverse to clear jams. */
     public Command clearKicker() {
         // Read the LoggedTunableNumber at runtime so dashboard edits apply while

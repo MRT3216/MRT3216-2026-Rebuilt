@@ -1,89 +1,200 @@
 package frc.robot.util.shooter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class FeedGateTest {
-    private static final FeedGate.Tolerances kTol = new FeedGate.Tolerances(2.0, 1.0, 30.0, 6.0, 3.0, 0.1);
+    private static final FeedGate.Tolerances kTol =
+            new FeedGate.Tolerances(2.0, 1.0, 30.0, 6.0, 3.0, 0.1);
+    private static final double kDt = 0.02;
+
+    private FeedGate gate;
+    private double now;
+
+    // The mechanisms' current state and this loop's targets; tests change these between loops.
+    private boolean demo;
+    private boolean shift;
+    private boolean valid;
+    private double turret;
+    private double turretAim;
+    private double hood;
+    private double hoodTarget;
+    private double flywheel;
+    private double flywheelTarget;
+
+    @BeforeEach
+    void settledOnTarget() {
+        gate = new FeedGate(kTol);
+        now = 10.0;
+        demo = false;
+        shift = true;
+        valid = true;
+        turret = 30.0;
+        turretAim = 30.0;
+        hood = 8.0;
+        hoodTarget = 8.0;
+        flywheel = 3000.0;
+        flywheelTarget = 3000.0;
+    }
+
+    /** Runs one 20 ms loop and returns the feeder decision for that loop. */
+    private boolean tick() {
+        boolean feed =
+                gate.update(
+                        new FeedGate.Sample(
+                                demo,
+                                shift,
+                                valid,
+                                turret,
+                                turretAim,
+                                hood,
+                                hoodTarget,
+                                flywheel,
+                                flywheelTarget,
+                                now));
+        now += kDt;
+        return feed;
+    }
+
+    /** Ticks until the hold completes; returns the loop count, or -1 if it never feeds. */
+    private int loopsToFeed(int max) {
+        for (int i = 1; i <= max; i++) {
+            if (tick()) return i;
+        }
+        return -1;
+    }
+
+    @Test
+    void startsOnlyAfterTheHold() {
+        // Hold 0.1 s = loops at t=0, .02, .04, .06, .08, .10 -> feeds on the 6th loop.
+        assertEquals(6, loopsToFeed(20));
+    }
+
+    @Test
+    void eachMechanismBlocksTheStartOnItsOwn() {
+        turret = 32.5;
+        assertEquals(-1, loopsToFeed(20), "turret");
+        settledOnTarget();
+        hood = 6.8;
+        assertEquals(-1, loopsToFeed(20), "hood");
+        settledOnTarget();
+        flywheel = 2960.0;
+        assertEquals(-1, loopsToFeed(20), "flywheel");
+        settledOnTarget();
+        valid = false;
+        assertEquals(-1, loopsToFeed(20), "invalid shot");
+        settledOnTarget();
+        turret = Double.NaN;
+        assertEquals(-1, loopsToFeed(20), "bad sample");
+    }
+
+    @Test
+    void targetChangeOnTheFinalHoldLoopDoesNotFeed() {
+        // Mechanisms settled on the old targets for 5 loops; on the loop that would complete the
+        // hold, the requested targets move. The gate sees the new targets that same loop.
+        for (int i = 0; i < 5; i++) assertFalse(tick());
+        turretAim = 50.0;
+        hoodTarget = 11.0;
+        flywheelTarget = 3400.0;
+        assertFalse(tick(), "no ball on the old aim");
+        // Mechanisms reach the new targets: the full hold must be earned again.
+        turret = 50.0;
+        hood = 11.0;
+        flywheel = 3400.0;
+        assertEquals(6, loopsToFeed(20));
+    }
+
+    @Test
+    void turretParkedAtItsLimitIsNotAimed() {
+        // The shot needs 170 deg but the turret's travel ends at 155; a clamped command would read
+        // zero error. The gate compares against the needed direction, so it never feeds.
+        turretAim = 170.0;
+        turret = 155.0;
+        assertEquals(-1, loopsToFeed(50));
+    }
+
+    @Test
+    void turretErrorWrapsAcross180() {
+        assertEquals(-2.0, FeedGate.angleErrorDeg(178.0, -180.0), 1e-9);
+        assertEquals(2.0, FeedGate.angleErrorDeg(-178.0, 180.0), 1e-9);
+        assertEquals(0.0, FeedGate.angleErrorDeg(-90.0, 270.0), 1e-9);
+        turret = -179.0;
+        turretAim = 180.0;
+        assertEquals(6, loopsToFeed(20), "1 deg apart across the seam counts as aimed");
+    }
+
+    @Test
+    void stopsOnTheSameLoopPermissionIsLost() {
+        assertEquals(6, loopsToFeed(20));
+        assertTrue(tick());
+        shift = false;
+        assertFalse(tick(), "window closed: off this loop, not next");
+    }
+
+    @Test
+    void stopsOnTheSameLoopTheShotTurnsInvalid() {
+        assertEquals(6, loopsToFeed(20));
+        valid = false;
+        assertFalse(tick());
+    }
+
+    @Test
+    void burstToleratesTrackingLagButStopsOnDrift() {
+        assertEquals(6, loopsToFeed(20));
+        turret = 35.0; // 5 deg lag: inside the continue band
+        hood = 10.5; // 2.5 deg: inside
+        flywheel = 2700.0; // a ball dips the flywheel: not checked mid-burst
+        assertTrue(tick());
+        turretAim = 40.0; // target moves on: turret 35 is now 5 deg behind, still inside
+        assertTrue(tick());
+        turret = 33.5; // 6.5 deg behind
+        assertFalse(tick(), "turret left the continue band");
+    }
+
+    @Test
+    void newBurstMustEarnTheHoldAgain() {
+        assertEquals(6, loopsToFeed(20));
+        shift = false;
+        assertFalse(tick());
+        shift = true;
+        assertEquals(6, loopsToFeed(20), "no carry-over from the last burst");
+    }
 
     @Test
     void demoModeSkipsOnlyTheWindow() {
-        assertTrue(FeedGate.allowed(true, false, true));
-        assertFalse(FeedGate.allowed(true, false, false), "demo still needs a valid shot");
-        assertFalse(FeedGate.allowed(true, true, false));
+        demo = true;
+        shift = false;
+        assertEquals(6, loopsToFeed(20));
+        settledOnTarget();
+        demo = true;
+        shift = false;
+        valid = false;
+        assertEquals(-1, loopsToFeed(20), "demo still needs a valid shot");
     }
 
     @Test
     void competitionHonorsTheWindow() {
-        assertFalse(FeedGate.allowed(false, false, true));
-        assertTrue(FeedGate.allowed(false, true, true));
-        assertFalse(FeedGate.allowed(false, true, false));
+        shift = false;
+        assertEquals(-1, loopsToFeed(20));
     }
 
     @Test
-    void eachMechanismBlocksOnItsOwn() {
-        var gate = new FeedGate(kTol);
-        assertTrue(gate.mechanismsReady(1.9, 0.9, 29.0));
-        assertFalse(gate.mechanismsReady(2.1, 0.0, 0.0), "turret");
-        assertFalse(gate.mechanismsReady(0.0, -1.1, 0.0), "hood");
-        assertFalse(gate.mechanismsReady(0.0, 0.0, -31.0), "flywheel");
-        assertFalse(gate.mechanismsReady(Double.NaN, 0.0, 0.0), "bad sample");
-    }
-
-    @Test
-    void startNeedsReadinessHeldForTheHoldTime() {
-        var gate = new FeedGate(kTol);
-        assertFalse(gate.canStart(true, true, 10.00));
-        assertFalse(gate.canStart(true, true, 10.05));
-        assertTrue(gate.canStart(true, true, 10.10));
-    }
-
-    @Test
-    void oneStaleLoopCannotStartABurst() {
-        // A target change: the first loop still reads "ready" against old setpoints, the next
-        // loop sees the new error. The hold restarts, so no ball leaves on the stale reading.
-        var gate = new FeedGate(kTol);
-        assertFalse(gate.canStart(true, true, 0.00));
-        assertFalse(gate.canStart(true, false, 0.02));
-        assertFalse(gate.canStart(true, true, 0.04));
-        assertFalse(gate.canStart(true, true, 0.12));
-        assertTrue(gate.canStart(true, true, 0.14));
-    }
-
-    @Test
-    void notAllowedRestartsTheHold() {
-        var gate = new FeedGate(kTol);
-        gate.canStart(true, true, 0.0);
-        assertFalse(gate.canStart(false, true, 0.2));
-        assertFalse(gate.canStart(true, true, 0.25));
-        assertTrue(gate.canStart(true, true, 0.35));
-    }
-
-    @Test
-    void burstStopsWhenAimDriftsOrPermissionEnds() {
-        var gate = new FeedGate(kTol);
-        assertTrue(gate.canContinue(true, 5.0, 2.5), "tracking lag inside the continue band");
-        assertFalse(gate.canContinue(true, 6.5, 0.0), "turret moved to a new target");
-        assertFalse(gate.canContinue(true, 0.0, 3.5), "hood moved to a new target");
-        assertFalse(gate.canContinue(false, 0.0, 0.0), "window closed or shot invalid");
-    }
-
-    @Test
-    void newBurstMustEarnReadinessAgain() {
-        var gate = new FeedGate(kTol);
-        gate.canStart(true, true, 0.0);
-        assertTrue(gate.canStart(true, true, 0.1));
+    void resetEndsABurst() {
+        assertEquals(6, loopsToFeed(20));
         gate.reset();
-        assertFalse(gate.canStart(true, true, 5.0), "no carry-over from the last burst");
-        assertTrue(gate.canStart(true, true, 5.1));
+        assertFalse(gate.isFeeding());
+        assertEquals(6, loopsToFeed(20));
     }
 
     @Test
     void rejectsContinueBandTighterThanStart() {
         assertThrows(
-                IllegalArgumentException.class, () -> new FeedGate.Tolerances(2.0, 1.0, 30.0, 1.0, 3.0, 0.1));
+                IllegalArgumentException.class,
+                () -> new FeedGate.Tolerances(2.0, 1.0, 30.0, 1.0, 3.0, 0.1));
     }
 }

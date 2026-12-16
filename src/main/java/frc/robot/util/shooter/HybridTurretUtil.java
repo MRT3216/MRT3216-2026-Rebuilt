@@ -116,6 +116,27 @@ public final class HybridTurretUtil {
     }
 
     /**
+     * {@link #computeMovingShot} for measured robot-relative chassis speeds (what {@code
+     * Drive.getChassisSpeeds()} returns). Converts them to the field frame with the pose's heading
+     * first. Every shooting command goes through this, so callers can't pass the wrong frame.
+     */
+    public static ShotSolution computeMovingShotFromRobotSpeeds(
+            Pose2d robotPose,
+            ChassisSpeeds robotRelativeSpeeds,
+            Translation3d target,
+            int iterations,
+            Distance convergenceEpsilon,
+            ShootingLookupTable table) {
+        return computeMovingShot(
+                robotPose,
+                fieldRelativeSpeeds(robotRelativeSpeeds, robotPose.getRotation()),
+                target,
+                iterations,
+                convergenceEpsilon,
+                table);
+    }
+
+    /**
      * Compute a stationary (no-lead) shot solution.
      *
      * <p>Uses the straight-line distance from the turret origin to the target with no velocity
@@ -156,8 +177,7 @@ public final class HybridTurretUtil {
 
     /**
      * Converts measured robot-relative chassis speeds (vx = robot forward) to the field frame the
-     * solver needs. {@code Drive.getFieldRelativeSpeeds()} uses this, so a unit test covers the
-     * same conversion the robot runs.
+     * solver needs.
      *
      * @param robotRelative chassis speeds in the robot frame
      * @param heading robot heading on the field

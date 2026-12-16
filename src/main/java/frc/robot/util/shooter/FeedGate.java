@@ -1,22 +1,26 @@
 package frc.robot.util.shooter;
 
 /**
- * Decides when the shooter may feed balls. Pure logic (plain numbers in, booleans out) so every
- * rule is unit-tested; {@code ShooterSystem} feeds it logged inputs each loop.
+ * Decides, once per loop, whether the shooter feeds balls. Pure logic (plain numbers in, one
+ * boolean out) so every rule is unit-tested; {@code ShooterSystem} calls {@link #update} with
+ * logged measurements and the targets it computes that same loop, then sets the feeder output from
+ * the result in that same loop, so no output ever runs on an older decision.
  *
  * <ul>
  *   <li><b>Allowed:</b> the shot is valid and the hub-shift window is open, or demo mode is on
  *       (demo mode skips only the window, never the validity check).
  *   <li><b>Start:</b> a burst starts only after turret, hood and flywheel have all been within
- *       their start tolerances of <em>this shot's</em> targets for {@code holdSeconds}.
+ *       their start tolerances of this loop's targets for {@code holdSeconds}. The turret is
+ *       compared to the direction the shot needs (wrapped to ±180°), not to a clamped command, so a
+ *       turret parked at its travel limit never counts as aimed.
  *   <li><b>Continue:</b> a burst keeps feeding while allowed and while the turret and hood stay
  *       within the wider continue tolerances. The flywheel is not checked mid-burst, because each
  *       ball pulls its speed down.
- *   <li>Each new burst must earn readiness again: call {@link #reset()} before waiting.
+ *   <li>When a burst ends, the next one must earn the full hold again.
  * </ul>
  */
 public final class FeedGate {
-    /** Start and continue tolerances; errors are absolute values in degrees and RPM. */
+    /** Start and continue tolerances: degrees, RPM and seconds. */
     public record Tolerances(
             double turretStartDeg,
             double hoodStartDeg,
@@ -36,7 +40,21 @@ public final class FeedGate {
         }
     }
 
+    /** One loop's inputs. Angles in degrees, speeds in RPM. */
+    public record Sample(
+            boolean demoMode,
+            boolean shiftActive,
+            boolean solutionValid,
+            double turretMeasuredDeg,
+            double turretAimDeg,
+            double hoodMeasuredDeg,
+            double hoodTargetDeg,
+            double flywheelMeasuredRpm,
+            double flywheelTargetRpm,
+            double nowSeconds) {}
+
     private final Tolerances tolerances;
+    private boolean feeding = false;
     private double readySince = Double.NaN;
 
     public FeedGate(Tolerances tolerances) {
@@ -48,38 +66,58 @@ public final class FeedGate {
         return (demoMode || shiftActive) && solutionValid;
     }
 
-    /** True when every mechanism is inside its start tolerance (instantaneous, no hold). */
-    public boolean mechanismsReady(double turretErrDeg, double hoodErrDeg, double flywheelErrRpm) {
-        return within(turretErrDeg, tolerances.turretStartDeg())
-                && within(hoodErrDeg, tolerances.hoodStartDeg())
-                && within(flywheelErrRpm, tolerances.flywheelStartRpm());
+    /** Shortest signed difference {@code measured − target} in degrees, in [−180, 180). */
+    public static double angleErrorDeg(double measuredDeg, double targetDeg) {
+        double e = (measuredDeg - targetDeg) % 360.0;
+        if (e >= 180.0) e -= 360.0;
+        if (e < -180.0) e += 360.0;
+        return e;
     }
 
-    /**
-     * Call every loop while waiting to start a burst. Returns true once allowed and ready have
-     * held together for {@code holdSeconds}; any loop that is not ready restarts the hold.
-     */
-    public boolean canStart(boolean allowed, boolean ready, double nowSeconds) {
-        if (!allowed || !ready || !Double.isFinite(nowSeconds)) {
+    /** Advances one loop and returns whether the feeder should run this loop. */
+    public boolean update(Sample s) {
+        boolean allowed = allowed(s.demoMode(), s.shiftActive(), s.solutionValid());
+        double turretErr = angleErrorDeg(s.turretMeasuredDeg(), s.turretAimDeg());
+        double hoodErr = s.hoodMeasuredDeg() - s.hoodTargetDeg();
+        double flywheelErr = s.flywheelMeasuredRpm() - s.flywheelTargetRpm();
+
+        if (feeding) {
+            feeding =
+                    allowed
+                            && within(turretErr, tolerances.turretContinueDeg())
+                            && within(hoodErr, tolerances.hoodContinueDeg());
+            if (!feeding) {
+                readySince = Double.NaN;
+            }
+            return feeding;
+        }
+
+        boolean ready =
+                allowed
+                        && Double.isFinite(s.nowSeconds())
+                        && within(turretErr, tolerances.turretStartDeg())
+                        && within(hoodErr, tolerances.hoodStartDeg())
+                        && within(flywheelErr, tolerances.flywheelStartRpm());
+        if (!ready) {
             readySince = Double.NaN;
             return false;
         }
         if (Double.isNaN(readySince)) {
-            readySince = nowSeconds;
+            readySince = s.nowSeconds();
         }
         // Small slack so a hold of exactly N loop periods is not lost to rounding.
-        return nowSeconds - readySince >= tolerances.holdSeconds() - 1e-9;
+        feeding = s.nowSeconds() - readySince >= tolerances.holdSeconds() - 1e-9;
+        return feeding;
     }
 
-    /** Call every loop during a burst. False ends the burst. */
-    public boolean canContinue(boolean allowed, double turretErrDeg, double hoodErrDeg) {
-        return allowed
-                && within(turretErrDeg, tolerances.turretContinueDeg())
-                && within(hoodErrDeg, tolerances.hoodContinueDeg());
+    /** True while a burst is in progress. */
+    public boolean isFeeding() {
+        return feeding;
     }
 
-    /** Forget any readiness hold, so the next burst must earn it again. */
+    /** Ends any burst and forgets any readiness hold (call when the shooting command starts). */
     public void reset() {
+        feeding = false;
         readySince = Double.NaN;
     }
 

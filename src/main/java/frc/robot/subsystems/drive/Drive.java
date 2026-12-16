@@ -45,7 +45,6 @@ import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.Mode;
 import frc.robot.generated.TunerConstants;
 import frc.robot.util.LocalADStarAK;
-import frc.robot.util.shooter.HybridTurretUtil;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import org.littletonrobotics.junction.AutoLogOutput;
@@ -309,16 +308,6 @@ public class Drive extends SubsystemBase {
     @AutoLogOutput(key = "SwerveChassisSpeeds/Measured")
     public ChassisSpeeds getChassisSpeeds() {
         return kinematics.toChassisSpeeds(getModuleStates());
-    }
-
-    /**
-     * Returns the measured chassis speeds in the field frame (vx/vy along the field axes), which
-     * is what the shoot-on-the-fly solver needs. {@link #getChassisSpeeds()} is robot-relative.
-     */
-    @AutoLogOutput(key = "SwerveChassisSpeeds/MeasuredField")
-    public ChassisSpeeds getFieldRelativeSpeeds() {
-        return HybridTurretUtil.fieldRelativeSpeeds(
-                getChassisSpeeds(), getRotation());
     }
 
     /** Returns the position of each module in radians. */

@@ -41,6 +41,7 @@ import frc.robot.util.shooter.FeedGate;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.ShooterModel;
 import frc.robot.util.shooter.ShootingLookupTable;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 
@@ -198,7 +199,8 @@ public class ShooterSystem {
      * regardless of mode.
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds (for lead compensation in FULL mode)
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param targetSupplier supplier of the 3D target point
      * @param refinementIterations number of solver refinement iterations for the shot solution
      * @param tableMode lookup table mode (HUB or PASS)
@@ -207,7 +209,7 @@ public class ShooterSystem {
      */
     public Command aimAndShoot(
             Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
+            Supplier<ChassisSpeeds> robotRelativeSpeeds,
             Supplier<Translation3d> targetSupplier,
             int refinementIterations,
             ShootingLookupTable.Mode tableMode,
@@ -218,7 +220,7 @@ public class ShooterSystem {
         // based on the current shoot mode.
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, shootMode);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, shootMode);
 
         // Turret: tracks computed azimuth in FULL mode, locks at 0° in
         // FULL_STATIC (the manual aim fallback).
@@ -243,7 +245,8 @@ public class ShooterSystem {
      * Aim the turret only (no feed, no flywheel). Useful for verifying turret tracking in test mode.
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds (for lead compensation)
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param targetSupplier supplier of the 3D target point
      * @param refinementIterations number of solver refinement iterations
      * @param tableMode lookup table mode (HUB or PASS)
@@ -251,14 +254,14 @@ public class ShooterSystem {
      */
     public Command aim(
             Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
+            Supplier<ChassisSpeeds> robotRelativeSpeeds,
             Supplier<Translation3d> targetSupplier,
             int refinementIterations,
             ShootingLookupTable.Mode tableMode) {
         var table = new ShootingLookupTable(tableMode);
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
         return turret.setAngle(() -> solution.get().turretAzimuth()).withName("Aim");
     }
 
@@ -271,19 +274,20 @@ public class ShooterSystem {
      * state.
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds (for lead compensation)
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param refinementIterations number of solver refinement iterations
      * @return a command that aims and feeds a pass shot while scheduled
      */
     public Command aimAndShootPass(
-            Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> fieldSpeeds, int refinementIterations) {
+            Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> robotRelativeSpeeds, int refinementIterations) {
         var table = new ShootingLookupTable(ShootingLookupTable.Mode.PASS);
 
         Supplier<Translation3d> targetSupplier = nearestPassTarget(robotPose);
 
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
 
         var turretCmd = turret.setAngle(() -> solution.get().turretAzimuth());
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
@@ -364,7 +368,8 @@ public class ShooterSystem {
      * }</pre>
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param targetSupplier supplier of the 3D target point
      * @param refinementIterations number of solver refinement iterations
      * @param tableMode lookup table mode
@@ -373,7 +378,7 @@ public class ShooterSystem {
      */
     public Command hybridAimAndShoot(
             Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
+            Supplier<ChassisSpeeds> robotRelativeSpeeds,
             Supplier<Translation3d> targetSupplier,
             int refinementIterations,
             ShootingLookupTable.Mode tableMode,
@@ -382,19 +387,27 @@ public class ShooterSystem {
 
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, shootMode);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, shootMode);
 
         // Turret: tracks computed azimuth but CLAMPED to the asymmetric travel
         // window [home + min, home + max]. The drivetrain heading controller is
         // responsible for keeping the angle within this window — the clamp is a
         // safety net, not the primary control path.
-        Supplier<Angle> turretTarget = hybridTurretAzimuth(solution, shootMode);
+        Supplier<Angle> turretCommand = hybridTurretAzimuth(solution, shootMode);
+        // Feeding is gated on the direction the shot needs, NOT the clamped command: while the
+        // chassis is still turning the target into the window, the turret sits at its limit and
+        // must not count as aimed.
+        Supplier<Angle> aimDirection =
+                () ->
+                        shootMode.get() == ShootMode.FULL_STATIC
+                                ? Degrees.of(HybridAimingConstants.kTurretHomeAngleDeg)
+                                : solution.get().turretAzimuth();
         Supplier<AngularVelocity> flywheelTarget = () -> applyFudge(solution);
 
-        var turretCmd = turret.setAngle(turretTarget);
+        var turretCmd = turret.setAngle(turretCommand);
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
         var flywheelCmd = flywheel.setVelocity(flywheelTarget);
-        var feedCmd = makeFeedSequence(solution, turretTarget, flywheelTarget);
+        var feedCmd = makeFeedSequence(solution, aimDirection, flywheelTarget);
         var telemetryCmd = makeTelemetryCmd(robotPose, solution, shootMode);
 
         return Commands.parallel(turretCmd.alongWith(hoodCmd), flywheelCmd, feedCmd, telemetryCmd)
@@ -408,19 +421,20 @@ public class ShooterSystem {
      * state.
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds (for lead compensation)
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param refinementIterations number of solver refinement iterations
      * @return a command that aims (clamped turret) and feeds a pass shot while scheduled
      */
     public Command hybridAimAndShootPass(
-            Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> fieldSpeeds, int refinementIterations) {
+            Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> robotRelativeSpeeds, int refinementIterations) {
         var table = new ShootingLookupTable(ShootingLookupTable.Mode.PASS);
 
         Supplier<Translation3d> targetSupplier = nearestPassTarget(robotPose);
 
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
 
         // Turret: clamped to asymmetric travel [home + min, home + max], same as
         // hybridAimAndShoot.
@@ -444,7 +458,8 @@ public class ShooterSystem {
      * default command to get the full hybrid aiming experience.
      *
      * @param robotPose supplier of the robot pose
-     * @param fieldSpeeds supplier of chassis speeds
+     * @param robotRelativeSpeeds measured robot-relative chassis speeds (e.g. {@code
+     *     drive::getChassisSpeeds}); converted to the field frame inside the solver
      * @param targetSupplier supplier of the 3D target point
      * @param refinementIterations number of solver refinement iterations
      * @param tableMode lookup table mode
@@ -454,7 +469,7 @@ public class ShooterSystem {
      */
     public Command hybridAim(
             Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
+            Supplier<ChassisSpeeds> robotRelativeSpeeds,
             Supplier<Translation3d> targetSupplier,
             int refinementIterations,
             ShootingLookupTable.Mode tableMode,
@@ -462,7 +477,7 @@ public class ShooterSystem {
         var table = new ShootingLookupTable(tableMode);
         var solution =
                 makeModeAwareSolutionSupplier(
-                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, shootMode);
+                        robotPose, robotRelativeSpeeds, targetSupplier, refinementIterations, table, shootMode);
         var turretCmd = turret.setAngle(hybridTurretAzimuth(solution, shootMode));
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
         var telemetryCmd = makeTelemetryCmd(robotPose, solution, shootMode);
@@ -479,7 +494,7 @@ public class ShooterSystem {
      */
     private Supplier<HybridTurretUtil.ShotSolution> makeModeAwareSolutionSupplier(
             Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
+            Supplier<ChassisSpeeds> robotRelativeSpeeds,
             Supplier<Translation3d> targetSupplier,
             int refinementIterations,
             ShootingLookupTable table,
@@ -493,9 +508,9 @@ public class ShooterSystem {
                 var mode = shootMode.get();
                 if (mode == ShootMode.FULL) {
                     cache[0] =
-                            HybridTurretUtil.computeMovingShot(
+                            HybridTurretUtil.computeMovingShotFromRobotSpeeds(
                                     robotPose.get(),
-                                    fieldSpeeds.get(),
+                                    robotRelativeSpeeds.get(),
                                     targetSupplier.get(),
                                     refinementIterations,
                                     kRefinementConvergenceEpsilon,
@@ -512,60 +527,68 @@ public class ShooterSystem {
     }
 
     /**
-     * Shift-gated feed sequence. The kicker clears ONCE on trigger pull; then each burst waits
-     * until {@link FeedGate} allows it and the turret, hood and flywheel have held inside their
-     * start tolerances of THIS shot's targets, feeds while still allowed and on aim, and repeats.
-     * Readiness is measured against the targets computed this loop (not setpoints cached by
-     * subsystem periodic), so a target change can never start a burst on the old aim.
+     * Shift-gated feed sequence. The kicker clears ONCE on trigger pull; after that, every loop
+     * {@link FeedGate} decides from this loop's measurements and targets whether to feed, and the
+     * spindexer and kicker setpoints come from that same decision in the same loop. So a burst
+     * starts on fresh readiness and stops on the loop permission or aim is lost.
      *
      * @param solutionSupplier the memoized shot solution
-     * @param turretTarget the turret angle this command is commanding (before wrapping)
+     * @param aimDirection the robot-relative turret direction the shot needs, unclamped (FULL:
+     *     the solver azimuth; FULL_STATIC: the locked home angle). A turret held at a travel limit
+     *     short of this never counts as aimed.
      * @param flywheelTarget the flywheel speed this command is commanding
      */
     private Command makeFeedSequence(
             Supplier<HybridTurretUtil.ShotSolution> solutionSupplier,
-            Supplier<Angle> turretTarget,
+            Supplier<Angle> aimDirection,
             Supplier<AngularVelocity> flywheelTarget) {
         var gate = new FeedGate(kFeedTolerances);
-
-        Supplier<Boolean> allowed =
-                () ->
-                        FeedGate.allowed(
-                                DemoMode.isEnabled(),
-                                HubShiftUtil.getShiftedShiftInfo().active(),
-                                solutionSupplier.get().isValid());
-        Supplier<Double> turretErrDeg =
-                () ->
-                        turret.getPosition().in(Degrees)
-                                - turret.wrapAngle(turretTarget.get()).in(Degrees);
-        Supplier<Double> hoodErrDeg =
-                () -> hood.getPosition().in(Degrees) - solutionSupplier.get().hoodAngle().in(Degrees);
-        Supplier<Double> flywheelErrRpm =
-                () -> flywheel.getVelocityRPM() - flywheelTarget.get().in(RPM);
-
-        Supplier<Boolean> canStart =
+        // One decision per loop, shared by the spindexer and kicker setpoint suppliers.
+        final double[] decidedAt = {Double.NaN};
+        final boolean[] feed = {false};
+        BooleanSupplier feedThisLoop =
                 () -> {
-                    boolean ready =
-                            gate.mechanismsReady(turretErrDeg.get(), hoodErrDeg.get(), flywheelErrRpm.get());
-                    Logger.recordOutput("Shooter/Feed/TurretErrorDeg", turretErrDeg.get());
-                    Logger.recordOutput("Shooter/Feed/HoodErrorDeg", hoodErrDeg.get());
-                    Logger.recordOutput("Shooter/Feed/FlywheelErrorRPM", flywheelErrRpm.get());
-                    Logger.recordOutput("Shooter/Feed/Ready", ready);
-                    return gate.canStart(allowed.get(), ready, Timer.getFPGATimestamp());
+                    double now = Timer.getFPGATimestamp();
+                    if (now != decidedAt[0]) {
+                        decidedAt[0] = now;
+                        var shot = solutionSupplier.get();
+                        var sample =
+                                new FeedGate.Sample(
+                                        DemoMode.isEnabled(),
+                                        HubShiftUtil.getShiftedShiftInfo().active(),
+                                        shot.isValid(),
+                                        turret.getPosition().in(Degrees),
+                                        aimDirection.get().in(Degrees),
+                                        hood.getPosition().in(Degrees),
+                                        shot.hoodAngle().in(Degrees),
+                                        flywheel.getVelocityRPM(),
+                                        flywheelTarget.get().in(RPM),
+                                        now);
+                        feed[0] = gate.update(sample);
+                        Logger.recordOutput(
+                                "Shooter/Feed/TurretErrorDeg",
+                                FeedGate.angleErrorDeg(sample.turretMeasuredDeg(), sample.turretAimDeg()));
+                        Logger.recordOutput(
+                                "Shooter/Feed/HoodErrorDeg", sample.hoodMeasuredDeg() - sample.hoodTargetDeg());
+                        Logger.recordOutput(
+                                "Shooter/Feed/FlywheelErrorRPM",
+                                sample.flywheelMeasuredRpm() - sample.flywheelTargetRpm());
+                        Logger.recordOutput("Shooter/Feed/Feeding", feed[0]);
+                    }
+                    return feed[0];
                 };
-        Supplier<Boolean> canContinue =
-                () -> gate.canContinue(allowed.get(), turretErrDeg.get(), hoodErrDeg.get());
 
         return clearKicker()
                 .andThen(
-                        Commands.runOnce(gate::reset)
-                                .andThen(Commands.waitUntil(canStart::get))
-                                .andThen(
-                                        spindexer
-                                                .feedShooter()
-                                                .alongWith(kicker.feedShooter())
-                                                .onlyWhile(canContinue::get))
-                                .repeatedly())
+                        Commands.runOnce(
+                                () -> {
+                                    gate.reset();
+                                    decidedAt[0] = Double.NaN;
+                                    feed[0] = false;
+                                }),
+                        spindexer
+                                .feedShooterWhen(feedThisLoop)
+                                .alongWith(kicker.feedShooterWhen(feedThisLoop)))
                 .withName("FeedSequence");
     }
 

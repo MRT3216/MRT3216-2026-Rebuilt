@@ -2,6 +2,7 @@ package frc.robot.util.shooter;
 
 import edu.wpi.first.units.measure.Distance;
 import edu.wpi.first.math.geometry.Translation3d;
+import edu.wpi.first.wpilibj.Timer;
 import frc.robot.subsystems.shooter.ShooterConstants.ShootMode;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
@@ -16,6 +17,14 @@ import java.util.function.Supplier;
  */
 public final class ShotSolutionSupplier {
     private ShotSolutionSupplier() {}
+
+    /**
+     * The clock every shooting command keys its per-loop work on. {@link Timer#getTimestamp()}
+     * reads {@code RobotController.getTime()}, which AdvantageKit pins to the cycle timestamp, so it
+     * is constant within one robot loop (unlike {@code Timer.getFPGATimestamp()}, which keeps
+     * moving). {@code ShotSolutionSupplierTest} checks it follows that time source.
+     */
+    public static final DoubleSupplier LOOP_CLOCK = Timer::getTimestamp;
 
     public static Supplier<HybridTurretUtil.ShotSolution> create(
             RobotMotion motion,

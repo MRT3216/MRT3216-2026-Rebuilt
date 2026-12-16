@@ -81,6 +81,8 @@ public final class FeedSequence {
      * @param measured the mechanisms' measurements
      * @param spindexerFeed makes the spindexer command that feeds on loops the supplier is true
      * @param kickerFeed makes the kicker command that feeds on loops the supplier is true
+     * @param stopFeeders sends 0 to both feeders; run when the sequence ends for any reason, so a
+     *     cancelled burst stops that loop instead of waiting for the default commands
      * @param clock timestamp in seconds for the readiness hold (read once per loop)
      */
     public static Command create(
@@ -95,6 +97,7 @@ public final class FeedSequence {
             Measurements measured,
             Function<BooleanSupplier, Command> spindexerFeed,
             Function<BooleanSupplier, Command> kickerFeed,
+            Runnable stopFeeders,
             DoubleSupplier clock) {
         // The decision runs as the FIRST child of the parallel group, so it executes before both
         // feeders in every scheduler loop (ParallelCommandGroup keeps insertion order). Both feeders
@@ -137,6 +140,7 @@ public final class FeedSequence {
                 .finallyDo(
                         () -> {
                             feed[0] = false;
+                            stopFeeders.run();
                             Logger.recordOutput("Shooter/Feed/Feeding", false);
                         })
                 .withName("FeedSequence");

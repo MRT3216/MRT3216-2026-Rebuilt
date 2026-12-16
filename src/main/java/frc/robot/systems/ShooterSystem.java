@@ -38,6 +38,7 @@ import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.shooter.FeedGate;
 import frc.robot.util.shooter.FeedSequence;
+import frc.robot.util.shooter.HybridShotTargets;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.RobotMotion;
 import frc.robot.util.shooter.ShotSolutionSupplier;
@@ -374,20 +375,15 @@ public class ShooterSystem {
         var solution =
                 solutionFor(motion, targetSupplier, refinementIterations, table, shootMode);
 
-        // Turret: tracks computed azimuth but CLAMPED to the asymmetric travel
-        // window [home + min, home + max]. The drivetrain heading controller is
-        // responsible for keeping the angle within this window — the clamp is a
-        // safety net, not the primary control path.
-        Supplier<Angle> turretCommand = hybridTurretAzimuth(solution, shootMode);
-        // Feeding is gated on the direction the shot needs, NOT the clamped command: while the
-        // chassis is still turning the target into the window, the turret sits at its limit and
-        // must not count as aimed.
-        Supplier<Angle> aimDirection =
-                () ->
-                        shootMode.get() == ShootMode.FULL_STATIC
-                                ? Degrees.of(HybridAimingConstants.kTurretHomeAngleDeg)
-                                : solution.get().turretAzimuth();
-        Supplier<AngularVelocity> flywheelTarget = () -> applyFudge(solution);
+        // Turret: tracks computed azimuth but CLAMPED to the asymmetric travel window
+        // [home + min, home + max]; the drivetrain heading controller keeps the angle inside it,
+        // the clamp is a safety net. Feeding is gated on the UNCLAMPED direction the shot needs:
+        // while the chassis turns the target into the window, a turret parked at its limit must
+        // not count as aimed. Both come from HybridShotTargets (tested in HybridShotTargetsTest).
+        var targets = hybridTargets(solution, shootMode);
+        Supplier<Angle> turretCommand = targets.turretCommand();
+        Supplier<Angle> aimDirection = targets.feedAim();
+        Supplier<AngularVelocity> flywheelTarget = targets.flywheel();
 
         var turretCmd = turret.setAngle(turretCommand);
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
@@ -485,7 +481,7 @@ public class ShooterSystem {
                 kRefinementConvergenceEpsilon,
                 table,
                 shootMode,
-                Timer::getTimestamp);
+                ShotSolutionSupplier.LOOP_CLOCK);
     }
 
     /**
@@ -541,7 +537,11 @@ public class ShooterSystem {
                 },
                 spindexer::feedShooterWhen,
                 kicker::feedShooterWhen,
-                Timer::getTimestamp);
+                () -> {
+                    spindexer.stopMotor();
+                    kicker.stopMotor();
+                },
+                ShotSolutionSupplier.LOOP_CLOCK);
     }
 
     /**
@@ -549,22 +549,21 @@ public class ShooterSystem {
      * [home + min, home + max]. The drivetrain heading controller is responsible for keeping the
      * angle inside this window; the clamp is a safety net. FULL_STATIC locks the turret at home.
      */
-    private static Supplier<Angle> hybridTurretAzimuth(
+    private static HybridShotTargets hybridTargets(
             Supplier<HybridTurretUtil.ShotSolution> solution, Supplier<ShootMode> shootMode) {
         double homeDeg = HybridAimingConstants.kTurretHomeAngleDeg;
-        double minDeg = homeDeg + HybridAimingConstants.kTurretMinDeg;
-        double maxDeg = homeDeg + HybridAimingConstants.kTurretMaxDeg;
-        return () -> {
-            if (shootMode.get() == ShootMode.FULL_STATIC) {
-                return Degrees.of(homeDeg);
-            }
-            double rawDeg = solution.get().turretAzimuth().in(Degrees);
-            double clampedDeg = MathUtil.clamp(rawDeg, minDeg, maxDeg);
-            Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
-            Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
-            Logger.recordOutput("HybridAiming/turretClamped", rawDeg != clampedDeg);
-            return Degrees.of(clampedDeg);
-        };
+        return HybridShotTargets.of(
+                solution,
+                shootMode,
+                homeDeg,
+                homeDeg + HybridAimingConstants.kTurretMinDeg,
+                homeDeg + HybridAimingConstants.kTurretMaxDeg,
+                kRPMFudgeRPM::get);
+    }
+
+    private static Supplier<Angle> hybridTurretAzimuth(
+            Supplier<HybridTurretUtil.ShotSolution> solution, Supplier<ShootMode> shootMode) {
+        return hybridTargets(solution, shootMode).turretCommand();
     }
 
     /**

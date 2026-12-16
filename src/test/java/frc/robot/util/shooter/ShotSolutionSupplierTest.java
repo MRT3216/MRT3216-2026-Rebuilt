@@ -2,13 +2,17 @@ package frc.robot.util.shooter;
 
 import static edu.wpi.first.units.Units.Meters;
 import static edu.wpi.first.units.Units.Radians;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation3d;
+import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.wpilibj.RobotController;
+import edu.wpi.first.wpilibj.simulation.SimHooks;
 import frc.robot.subsystems.drive.Drive;
 import frc.robot.subsystems.shooter.ShooterConstants.ShootMode;
 import org.junit.jupiter.api.Test;
@@ -79,5 +83,56 @@ class ShotSolutionSupplierTest {
         assertSame(first, supplier.get(), "same loop, same solution");
         clock[0] = 1.02;
         assertTrue(first != supplier.get(), "next loop re-solves");
+    }
+
+    @Test
+    void productionClockSolvesOncePerRobotLoop() {
+        // AdvantageKit sets RobotController's time source to its cycle timestamp. LOOP_CLOCK (what
+        // ShooterSystem passes) must follow that source, not the free-running FPGA clock.
+        assertTrue(HAL.initialize(500, 0));
+        long[] cycleMicros = {5_000_000L};
+        int[] solves = {0};
+        var motion =
+                new RobotMotion() {
+                    @Override
+                    public Pose2d getPose() {
+                        solves[0]++;
+                        return new Pose2d(4.0, 4.0, Rotation2d.kZero);
+                    }
+
+                    @Override
+                    public ChassisSpeeds getChassisSpeeds() {
+                        return new ChassisSpeeds();
+                    }
+                };
+        SimHooks.pauseTiming();
+        try {
+            RobotController.setTimeSource(() -> cycleMicros[0]);
+            var supplier =
+                    ShotSolutionSupplier.create(
+                            motion,
+                            () -> kTarget,
+                            10,
+                            Meters.of(0.001),
+                            kHub,
+                            () -> ShootMode.FULL,
+                            ShotSolutionSupplier.LOOP_CLOCK);
+            // Five consumers in one loop (turret, hood, flywheel, feed, telemetry) while the FPGA
+            // clock keeps moving underneath.
+            for (int i = 0; i < 5; i++) {
+                supplier.get();
+                SimHooks.stepTiming(0.002);
+            }
+            assertEquals(1, solves[0], "one solve in the first loop");
+            cycleMicros[0] += 20_000L;
+            for (int i = 0; i < 5; i++) {
+                supplier.get();
+                SimHooks.stepTiming(0.002);
+            }
+            assertEquals(2, solves[0], "one more solve in the next loop");
+        } finally {
+            RobotController.setTimeSource(RobotController::getFPGATime);
+            SimHooks.resumeTiming();
+        }
     }
 }

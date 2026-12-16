@@ -240,18 +240,19 @@ public class SpindexerSubsystem extends SubsystemBase {
         return spindexer.set(dutyCycle);
     }
 
+    /** Disables closed-loop control and sets the motor to zero output, right now. */
+    public void stopMotor() {
+        motor.stopClosedLoopController();
+        motor.setDutyCycle(0);
+    }
+
     /**
      * One-shot stop command: immediately disables closed-loop control and sets motor output to zero,
      * then finishes. Use for imperative immediate stops (non-blocking). This does not hold the
      * subsystem at zero after completion.
      */
     public Command stopNow() {
-        return Commands.runOnce(
-                        () -> {
-                            motor.stopClosedLoopController();
-                            motor.setDutyCycle(0);
-                        },
-                        this)
+        return Commands.runOnce(this::stopMotor, this)
                 .withName("SpindexerStopNow");
     }
 

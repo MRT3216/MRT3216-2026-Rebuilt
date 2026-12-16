@@ -87,6 +87,18 @@ class FeedGateTest {
     }
 
     @Test
+    void aStallDuringABurstEndsItUntilAFreshHold() {
+        assertEquals(6, loopsToFeed(20));
+        turret = 35.0; // 5 deg off: inside the 6 deg continue band, outside the 2 deg start band
+        assertTrue(tick(), "a normal loop keeps the burst");
+        now += 0.1 - kDt; // 100 ms stall
+        assertFalse(tick(), "first sample after the stall does not feed");
+        assertEquals(-1, loopsToFeed(20), "5 deg is not good enough to start again");
+        turret = 30.0;
+        assertEquals(6, loopsToFeed(20), "a fresh full hold is needed");
+    }
+
+    @Test
     void aGapJustInsideTheLimitKeepsTheHold() {
         assertFalse(tick());
         now += FeedGate.kMaxSampleGapSeconds - kDt; // 50 ms gap: still continuous

@@ -15,6 +15,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import frc.robot.subsystems.shooter.ShooterConstants.ShootMode;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,11 @@ class FeedSequenceTest {
     // command sends 0 whenever nothing else owns it.
     private SubsystemBase spindexer;
     private SubsystemBase kicker;
+
+    // When set, the sequence takes its aim and flywheel targets from the production
+    // HybridShotTargets (as ShooterSystem.hybridAimAndShoot does) instead of aimDeg/flywheelTargetRpm.
+    private HybridShotTargets targets;
+    private int stops;
 
     private Command sequence;
     private int clears;
@@ -102,6 +108,8 @@ class FeedSequenceTest {
         clears = 0;
         gateEvaluations = 0;
         sequence = null;
+        targets = null;
+        stops = 0;
     }
 
     /** Builds and schedules the real sequence, then runs until the feeders execute once. */
@@ -136,10 +144,13 @@ class FeedSequenceTest {
                             }
                         },
                         () -> shot,
-                        () -> Degrees.of(aimDeg),
+                        () -> targets != null ? targets.feedAim().get() : Degrees.of(aimDeg),
                         -90.0,
                         155.0,
-                        () -> RPM.of(flywheelTargetRpm),
+                        () ->
+                                targets != null
+                                        ? targets.flywheel().get()
+                                        : RPM.of(flywheelTargetRpm),
                         new FeedSequence.Measurements() {
                             @Override
                             public Angle turretAngle() {
@@ -158,6 +169,11 @@ class FeedSequenceTest {
                         },
                         f -> fakeFeeder(f, true),
                         f -> fakeFeeder(f, false),
+                        () -> {
+                            spindexerOut = 0.0;
+                            kickerOut = 0.0;
+                            stops++;
+                        },
                         () -> {
                             double t = now;
                             now += clockDriftPerRead;
@@ -335,17 +351,24 @@ class FeedSequenceTest {
         assertTrue(feeding() || loopsToFeed(20) > 0);
         assertTrue(spindexerOut > 0.0 && kickerOut > 0.0, "burst is running");
         CommandScheduler.getInstance().cancel(sequence);
-        // The scheduler queues the stop defaults at the end of the next run and executes them on
-        // the one after, the same one-loop handoff as RobotContainer's stopHold() defaults.
-        step();
-        step();
+        // Stopped at the cancel itself, before any further loop or default command runs.
         assertTrue(!sequence.isScheduled());
-        assertEquals(0.0, spindexerOut, "spindexer sent a stop after cancel");
-        assertEquals(0.0, kickerOut, "kicker sent a stop after cancel");
-        // Same command object, scheduled again: clears again and must re-earn the hold.
-        start();
+        assertEquals(1, stops);
+        assertEquals(0.0, spindexerOut, "spindexer sent a stop at cancel");
+        assertEquals(0.0, kickerOut, "kicker sent a stop at cancel");
+        // Same command object, scheduled again at once: the kicker clear runs first and the
+        // feeders stay at 0 through it; then the hold must be re-earned.
+        feederLoops = 0;
+        CommandScheduler.getInstance().schedule(sequence);
+        step();
         assertEquals(2, clears);
-        assertEquals(0.0, spindexerOut, "first loop after reschedule does not feed");
+        assertEquals(0.0, spindexerOut, "still stopped during the clear");
+        assertEquals(0.0, kickerOut, "still stopped during the clear");
+        for (int i = 0; i < 10 && feederLoops == 0; i++) {
+            step();
+        }
+        assertTrue(feederLoops > 0, "feeders restarted");
+        assertEquals(0.0, spindexerOut, "first feeder loop after reschedule does not feed");
         assertEquals(5, loopsToFeed(20), "hold restarted at the first feeder loop");
     }
 
@@ -357,5 +380,47 @@ class FeedSequenceTest {
             step();
             assertEquals(1, gateEvaluations - before, "loop " + i);
         }
+    }
+
+    private static HybridTurretUtil.ShotSolution shotAt(double azimuthDeg) {
+        return new HybridTurretUtil.ShotSolution(
+                Meters.of(4.0), Degrees.of(azimuthDeg), Degrees.of(8.0), Seconds.of(1.5), true);
+    }
+
+    private void useProductionTargets(ShootMode mode, double fudgeRpm) {
+        targets = HybridShotTargets.of(() -> shot, () -> mode, 0.0, -90.0, 155.0, () -> fudgeRpm);
+        flywheelRpm = targets.flywheel().get().in(RPM);
+    }
+
+    @Test
+    void productionTargetsNeverFeedATurretParkedShortOfTheShot() {
+        shot = shotAt(156.0);
+        useProductionTargets(ShootMode.FULL, 0.0);
+        turretDeg = 155.0;
+        assertEquals(155.0, targets.turretCommand().get().in(Degrees), 1e-9, "turret is at its command");
+        start();
+        assertEquals(-1, loopsToFeed(50), "gate uses the unclamped 156 deg, not the clamped command");
+    }
+
+    @Test
+    void productionTargetsInFullStaticAimAtHome() {
+        shot = shotAt(40.0); // the solver says 40 deg, but FULL_STATIC locks the turret at home
+        useProductionTargets(ShootMode.FULL_STATIC, 0.0);
+        turretDeg = 0.0;
+        assertEquals(0.0, targets.turretCommand().get().in(Degrees), 1e-9);
+        start();
+        assertTrue(feeding() || loopsToFeed(20) > 0, "feeds with the turret at home");
+    }
+
+    @Test
+    void productionFlywheelTargetIncludesTheFudge() {
+        shot = shotAt(30.0);
+        useProductionTargets(ShootMode.FULL, 100.0);
+        double withFudge = flywheelRpm;
+        flywheelRpm = withFudge - 100.0; // flywheel at the model speed, fudge not reached
+        start();
+        assertEquals(-1, loopsToFeed(20), "gate checks the fudged speed");
+        flywheelRpm = withFudge;
+        assertTrue(loopsToFeed(20) > 0, "feeds once the fudged speed is reached");
     }
 }

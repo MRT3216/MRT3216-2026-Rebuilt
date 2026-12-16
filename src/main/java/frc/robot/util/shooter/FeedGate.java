@@ -107,6 +107,13 @@ public final class FeedGate {
         boolean continuous = Double.isFinite(gap) && gap >= 0 && gap <= kMaxSampleGapSeconds + 1e-9;
         lastSampleSeconds = s.nowSeconds();
 
+        if (feeding && !continuous) {
+            // A stalled loop: tracking during the gap is unknown, so end the burst and make it
+            // re-earn the full start hold from this sample.
+            feeding = false;
+            readySince = Double.NaN;
+        }
+
         if (feeding) {
             feeding =
                     allowed

@@ -22,6 +22,22 @@ class ManualShotPresetsTest {
     }
 
     @Test
+    void hardMaximumsAreTheSpecifiedValues() {
+        assertEquals(3600.0, ManualShotPresets.kMaxRpm);
+        assertEquals(14.0, ManualShotPresets.kMaxHoodDeg);
+        assertEquals(90.0, ManualShotPresets.kMaxTurretDeg);
+    }
+
+    @Test
+    void nonFiniteValuesBecomeZero() {
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            assertEquals(0.0, ManualShotPresets.clampRpm(bad));
+            assertEquals(0.0, ManualShotPresets.clampHoodDeg(bad));
+            assertEquals(0.0, ManualShotPresets.clampTurretDeg(bad));
+        }
+    }
+
+    @Test
     void negativeValuesAreClampedUp() {
         assertEquals(0.0, ManualShotPresets.clampRpm(-5.0));
         assertEquals(0.0, ManualShotPresets.clampHoodDeg(-5.0));
@@ -36,6 +52,9 @@ class ManualShotPresetsTest {
     @Test
     void everyPresetDefaultIsWithinTheHardMaximums() {
         for (Preset p : Preset.values()) {
+            assertTrue(p.defaultRpm() <= 3600.0 && p.defaultRpm() >= 0.0);
+            assertTrue(p.defaultHoodDeg() <= 14.0 && p.defaultHoodDeg() >= 0.0);
+            assertTrue(Math.abs(p.defaultTurretDeg()) <= 90.0);
             assertTrue(p.rpm() <= ManualShotPresets.kMaxRpm);
             assertTrue(p.hoodDeg() <= ManualShotPresets.kMaxHoodDeg);
             assertTrue(Math.abs(p.turretDeg()) <= ManualShotPresets.kMaxTurretDeg);

@@ -342,7 +342,9 @@ public class RobotContainer {
      * speed mode.
      */
     private void configureRealButtonBindings() {
-        Trigger shooterArmed = new Trigger(DemoMode::canShoot);
+        // B (safe-stop) wins: while it is held, no other shooter command may start.
+        Trigger notSafeStop = driverController.b().negate();
+        Trigger shooterArmed = new Trigger(DemoMode::canShoot).and(notSafeStop);
 
         // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
         driverController.back().onTrue(Commands.runOnce(DemoMode::toggleArmed));
@@ -350,6 +352,7 @@ public class RobotContainer {
         // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
         // sighting, so it never shoots blind. The drive default also turns toward the same target.
         Trigger tagShot = driverController.rightTrigger().and(shooterArmed).and(tagTarget::hasTarget);
+        Trigger tagShotHeld = driverController.rightTrigger();
         tagShot.whileTrue(
                 shooterSystem.hybridAimAndShoot(
                         () -> drive.getPose(),
@@ -360,8 +363,11 @@ public class RobotContainer {
                         () -> currentShootMode));
 
         // Left trigger: aim at the tag without shooting (turret and drivetrain turn to it).
+        // RT has priority: LT only aims while RT is up, and re-starts when RT is released.
         driverController
                 .leftTrigger()
+                .and(tagShotHeld.negate())
+                .and(notSafeStop)
                 .and(tagTarget::hasTarget)
                 .whileTrue(
                         shooterSystem.hybridAim(
@@ -375,17 +381,24 @@ public class RobotContainer {
         // Right bumper: manual crowd shot with the preset picked on the D-pad (needs armed). The
         // feeder waits for 0.5 s of holding and for the flywheel to reach speed.
         Trigger manualShot = driverController.rightBumper().and(shooterArmed);
+        // The preset is read once when the shot starts, so D-pad or dashboard edits during a shot do
+        // not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
+        final double[] shot = new double[3];
         manualShot.whileTrue(
                 shooterSystem
                         .manualShot(
-                                () -> Degrees.of(ManualShotPresets.selected().turretDeg()),
-                                () -> Degrees.of(ManualShotPresets.selected().hoodDeg()),
-                                () -> RPM.of(ManualShotPresets.selected().rpm()),
+                                () -> Degrees.of(shot[0]),
+                                () -> Degrees.of(shot[1]),
+                                () -> RPM.of(shot[2]),
                                 0.5)
                         .beforeStarting(
-                                () ->
-                                        Logger.recordOutput(
-                                                "Demo/ManualShot/Preset", ManualShotPresets.selected().name())));
+                                () -> {
+                                    var preset = ManualShotPresets.selected();
+                                    shot[0] = preset.turretDeg();
+                                    shot[1] = preset.hoodDeg();
+                                    shot[2] = preset.rpm();
+                                    Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
+                                }));
 
         // D-pad: pick the manual preset. Down = SHORT, Right = MEDIUM, Up = FAR.
         driverController
@@ -434,6 +447,7 @@ public class RobotContainer {
         driverController.leftBumper().whileTrue(intakeSystem.dutyCycleIntake());
         driverController
                 .y()
+                .and(notSafeStop)
                 .whileTrue(intakeSystem.dutyCycleEject().alongWith(shooterSystem.clearShooterSystem()));
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.

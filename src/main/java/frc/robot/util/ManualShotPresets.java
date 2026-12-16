@@ -27,14 +27,33 @@ public final class ManualShotPresets {
         FAR(0.0, 3500.0, 14.0);
 
         private final LoggedNetworkNumber turretDeg;
+        private final double defaultTurret;
         private final LoggedNetworkNumber rpm;
+        private final double defaultRpmValue;
         private final LoggedNetworkNumber hoodDeg;
+        private final double defaultHood;
 
         Preset(double turretDeg, double rpm, double hoodDeg) {
             String key = "Demo/Preset/" + name() + "/";
+            this.defaultTurret = turretDeg;
             this.turretDeg = new LoggedNetworkNumber(key + "TurretDeg", turretDeg);
+            this.defaultRpmValue = rpm;
             this.rpm = new LoggedNetworkNumber(key + "Rpm", rpm);
+            this.defaultHood = hoodDeg;
             this.hoodDeg = new LoggedNetworkNumber(key + "HoodDeg", hoodDeg);
+        }
+
+        /** Default before dashboard edits and clamping. */
+        public double defaultTurretDeg() {
+            return defaultTurret;
+        }
+
+        public double defaultRpm() {
+            return defaultRpmValue;
+        }
+
+        public double defaultHoodDeg() {
+            return defaultHood;
         }
 
         public double turretDeg() {
@@ -67,14 +86,23 @@ public final class ManualShotPresets {
     }
 
     public static double clampRpm(double rpm) {
+        if (!Double.isFinite(rpm)) {
+            return 0.0;
+        }
         return MathUtil.clamp(rpm, 0.0, kMaxRpm);
     }
 
     public static double clampHoodDeg(double deg) {
+        if (!Double.isFinite(deg)) {
+            return 0.0;
+        }
         return MathUtil.clamp(deg, 0.0, kMaxHoodDeg);
     }
 
     public static double clampTurretDeg(double deg) {
+        if (!Double.isFinite(deg)) {
+            return 0.0;
+        }
         return MathUtil.clamp(deg, -kMaxTurretDeg, kMaxTurretDeg);
     }
 }

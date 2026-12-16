@@ -14,8 +14,8 @@ Daniel (Dec 13). Rohpa is matching it.
 | **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. Anubis loses the defence-LED button. |
 | **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
-| **RB** (hold) | Manual shot (no tag) | Uses the selected preset. Needs armed. |
-| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | SHORT is selected after every disable. Hard maximums in code (3600 RPM, 14 degree hood). Values are placeholders to tune on the robot. |
+| **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed. B always wins over every other shooter button. |
+| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | SHORT is selected after every disable. The selection is logged and gives a rumble tick; it is not shown on the LEDs yet. Hard maximums in code (3600 RPM, 14 degree hood). Values are placeholders to tune on the robot. |
 | **LB** (hold) | Intake (new for Anubis; was LT) | |
 | **Y** | Eject / unjam (new for Anubis; was LB and B) | |
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |

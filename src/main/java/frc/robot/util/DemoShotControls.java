@@ -35,6 +35,9 @@ public class DemoShotControls {
      * @param toggleArmed arm/disarm action
      * @param tagShot builds the tag shot command (used once)
      * @param tagAim builds the aim-only command (used once)
+     * @param presetButtonPressed true while any preset-select (D-pad) direction is pressed; an RB
+     *     press in the same update is refused so the shot never uses a different preset than the one
+     *     the driver is selecting
      * @param manualStart called once per RB press, only after every other condition passed: it
      *     validates the preset and takes its snapshot in one step, and returns false to refuse the
      *     press (so nothing is scheduled and no other command is interrupted)
@@ -54,6 +57,7 @@ public class DemoShotControls {
             Runnable toggleArmed,
             Command tagShot,
             Command tagAim,
+            BooleanSupplier presetButtonPressed,
             BooleanSupplier manualStart,
             BooleanSupplier manualLive,
             Command manualShot) {
@@ -113,7 +117,10 @@ public class DemoShotControls {
         rb.onTrue(
                 Commands.runOnce(
                         () -> {
-                            if (allowed.getAsBoolean() && !tagShotRunning && manualStart.getAsBoolean()) {
+                            if (allowed.getAsBoolean()
+                                    && !tagShotRunning
+                                    && !presetButtonPressed.getAsBoolean()
+                                    && manualStart.getAsBoolean()) {
                                 manualShotRun.schedule();
                             }
                         }));

@@ -407,6 +407,8 @@ public class RobotContainer {
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),
+                        // RB is refused while any D-pad direction is pressed in the same update.
+                        () -> driverController.getHID().getPOV() != -1,
                         // RB press: validate and snapshot the selected preset in one step. A refused
                         // press (uncommissioned, bad value) schedules nothing and moves nothing.
                         () -> {

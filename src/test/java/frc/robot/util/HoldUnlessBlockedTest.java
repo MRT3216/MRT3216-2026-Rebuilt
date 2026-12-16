@@ -57,8 +57,12 @@ class HoldUnlessBlockedTest {
     @AfterEach
     void tearDown() {
         release();
+        step();
         CommandScheduler.getInstance().cancelAll();
         CommandScheduler.getInstance().getDefaultButtonLoop().clear();
+        DriverStationSim.setEnabled(false);
+        DriverStationSim.notifyNewData();
+        DriverStation.refreshData();
     }
 
     @Test

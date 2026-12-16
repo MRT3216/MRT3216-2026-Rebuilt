@@ -41,6 +41,7 @@ class DemoShotControlsTest {
     private boolean hasTarget;
     private boolean manualAllowed;
     private boolean manualLive;
+    private boolean presetButton;
     private int manualStartCalls;
     private int armToggles;
     private Fake tagShot;
@@ -73,6 +74,7 @@ class DemoShotControlsTest {
         hasTarget = true;
         manualAllowed = true;
         manualLive = true;
+        presetButton = false;
         manualStartCalls = 0;
         armToggles = 0;
         // All three shot commands share one subsystem, like the real shooter commands do.
@@ -92,6 +94,7 @@ class DemoShotControlsTest {
                         () -> armToggles++,
                         tagShot.command,
                         tagAim.command,
+                        () -> presetButton,
                         () -> {
                             manualStartCalls++;
                             return manualAllowed;
@@ -451,6 +454,27 @@ class DemoShotControlsTest {
         step();
         assertTrue(manualShot.running());
         assertEquals(1, manualStartCalls);
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void rbPressedWithAPresetButtonInTheSameUpdateStartsNothing() {
+        presetButton = true;
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(0, manualStartCalls);
+        assertEquals(0, manualShot.starts);
+        // Releasing the D-pad while RB stays held does not start a shot (needs a fresh press).
+        presetButton = false;
+        step();
+        step();
+        assertEquals(0, manualShot.starts);
+        sim.setRightBumperButton(false);
+        step();
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(1, manualShot.starts);
         sim.setRightBumperButton(false);
         step();
     }

@@ -135,4 +135,20 @@ class ShotSolutionSupplierTest {
             SimHooks.resumeTiming();
         }
     }
+
+    @Test
+    void oneSupplierFollowsAModeSwitchOnTheNextLoop() {
+        double[] clock = {1.0};
+        ShootMode[] mode = {ShootMode.FULL};
+        var motion = robot(new Pose2d(4.0, 4.0, Rotation2d.fromDegrees(90)), new ChassisSpeeds(1, 0, 0));
+        var supplier =
+                ShotSolutionSupplier.create(
+                        motion, () -> kTarget, 10, Meters.of(0.001), kHub, () -> mode[0], () -> clock[0]);
+        double moving = supplier.get().turretAzimuth().in(Radians);
+        double still = solve(motion, ShootMode.FULL_STATIC).turretAzimuth().in(Radians);
+        assertTrue(Math.abs(moving - still) > 0.1, "the motion changes the aim");
+        mode[0] = ShootMode.FULL_STATIC;
+        clock[0] = 1.02;
+        assertEquals(still, supplier.get().turretAzimuth().in(Radians), 1e-12, "static next loop");
+    }
 }

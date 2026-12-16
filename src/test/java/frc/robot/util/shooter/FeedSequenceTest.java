@@ -353,7 +353,7 @@ class FeedSequenceTest {
         CommandScheduler.getInstance().cancel(sequence);
         // Stopped at the cancel itself, before any further loop or default command runs.
         assertTrue(!sequence.isScheduled());
-        assertEquals(1, stops);
+        assertEquals(2, stops, "one stop on entry, one at the cancel");
         assertEquals(0.0, spindexerOut, "spindexer sent a stop at cancel");
         assertEquals(0.0, kickerOut, "kicker sent a stop at cancel");
         // Same command object, scheduled again at once: the kicker clear runs first and the
@@ -413,10 +413,35 @@ class FeedSequenceTest {
     }
 
     @Test
+    void productionTargetsCommandTheInWindowEquivalentOfAWrappedShot() {
+        // The solver may say -250 deg; inside the -90..155 window that direction is +110 deg.
+        shot = shotAt(-250.0);
+        useProductionTargets(ShootMode.FULL, 0.0);
+        assertEquals(110.0, targets.turretCommand().get().in(Degrees), 1e-9, "not the -90 stop");
+        turretDeg = 110.0;
+        start();
+        assertTrue(feeding() || loopsToFeed(20) > 0, "feeds with the turret at +110");
+    }
+
+    @Test
+    void feedersStopTheMomentTheSequenceTakesThemOver() {
+        // An earlier command left both feeders running forward.
+        spindexerOut = 1000.0;
+        kickerOut = 1000.0;
+        sequence = build();
+        CommandScheduler.getInstance().schedule(sequence);
+        step(); // stop on entry, then the kicker clear
+        assertEquals(1, stops);
+        assertEquals(0.0, spindexerOut, "spindexer stopped before the clear");
+        assertEquals(0.0, kickerOut, "kicker stopped before the clear");
+    }
+
+    @Test
     void productionFlywheelTargetIncludesTheFudge() {
         shot = shotAt(30.0);
         useProductionTargets(ShootMode.FULL, 100.0);
-        double withFudge = flywheelRpm;
+        double withFudge = ShooterModel.flywheelSpeedForDistance(Meters.of(4.0)).in(RPM) + 100.0;
+        assertEquals(withFudge, targets.flywheel().get().in(RPM), 1e-9, "model speed + 100 RPM");
         flywheelRpm = withFudge - 100.0; // flywheel at the model speed, fudge not reached
         start();
         assertEquals(-1, loopsToFeed(20), "gate checks the fudged speed");

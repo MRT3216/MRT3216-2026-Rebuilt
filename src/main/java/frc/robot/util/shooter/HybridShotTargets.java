@@ -46,7 +46,7 @@ public record HybridShotTargets(
                         return Degrees.of(homeDeg);
                     }
                     double rawDeg = solution.get().turretAzimuth().in(Degrees);
-                    double clampedDeg = MathUtil.clamp(rawDeg, minDeg, maxDeg);
+                    double clampedDeg = inWindowDeg(rawDeg, minDeg, maxDeg);
                     Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
                     Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
                     Logger.recordOutput("HybridAiming/turretClamped", rawDeg != clampedDeg);
@@ -59,5 +59,19 @@ public record HybridShotTargets(
                                                 .in(RPM)
                                         + fudgeRpm.getAsDouble());
         return new HybridShotTargets(turretCommand, feedAim, flywheel);
+    }
+
+    /**
+     * The turret angle to command for a needed direction: the direction itself or its +/-360
+     * equivalent when one is inside [{@code minDeg}, {@code maxDeg}] (the same rule as {@link
+     * FeedGate#reachable}), otherwise the nearer travel limit.
+     */
+    public static double inWindowDeg(double aimDeg, double minDeg, double maxDeg) {
+        for (double candidate : new double[] {aimDeg, aimDeg + 360.0, aimDeg - 360.0}) {
+            if (candidate >= minDeg && candidate <= maxDeg) {
+                return candidate;
+            }
+        }
+        return MathUtil.clamp(aimDeg, minDeg, maxDeg);
     }
 }

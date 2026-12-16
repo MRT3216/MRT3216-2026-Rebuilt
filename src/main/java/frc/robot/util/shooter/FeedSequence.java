@@ -129,7 +129,12 @@ public final class FeedSequence {
                         });
         BooleanSupplier feedThisLoop = () -> feed[0];
 
-        return clear.andThen(
+        // Stop both feeders the moment the sequence takes them over: during the kicker clear the
+        // spindexer is owned here but not yet driven, so a setpoint latched by an earlier command
+        // must not keep running until the first feed decision.
+        return Commands.runOnce(stopFeeders)
+                .andThen(clear)
+                .andThen(
                         Commands.runOnce(
                                 () -> {
                                     gate.reset();

@@ -29,6 +29,7 @@ class FeedSequenceTest {
 
     // Loop clock and world state the fakes read.
     private double now;
+    private double clockDriftPerRead; // > 0 makes the clock move within a loop
     private boolean demo;
     private boolean shift;
     private HybridTurretUtil.ShotSolution shot;
@@ -72,6 +73,7 @@ class FeedSequenceTest {
         CommandScheduler.getInstance().cancelAll();
 
         now = 100.0;
+        clockDriftPerRead = 0.0;
         demo = false;
         shift = true;
         shot = shot(8.0, true);
@@ -123,7 +125,11 @@ class FeedSequenceTest {
                         },
                         f -> fakeFeeder(f, true),
                         f -> fakeFeeder(f, false),
-                        () -> now);
+                        () -> {
+                            double t = now;
+                            now += clockDriftPerRead;
+                            return t;
+                        });
         CommandScheduler.getInstance().schedule(sequence);
         // Run until the feeders are executing (clear, then reset, then feeders).
         for (int i = 0; i < 10 && feederLoops == 0; i++) {
@@ -242,5 +248,35 @@ class FeedSequenceTest {
         shift = false;
         start();
         assertTrue(loopsToFeed(20) > 0);
+    }
+
+    @Test
+    void hoodLeavingItsBandMidBurstStopsBothFeedersThatLoop() {
+        start();
+        assertTrue(feeding() || loopsToFeed(20) > 0);
+        hoodDeg = 11.5; // 3.5 deg off; turret, flywheel and permission unchanged
+        step();
+        assertEquals(0.0, spindexerOut);
+        assertEquals(0.0, kickerOut);
+        hoodDeg = 8.0;
+        assertEquals(6, loopsToFeed(20), "the full hold is earned again");
+    }
+
+    @Test
+    void clockMovingWithinALoopNeverSplitsTheFeeders() {
+        // A clock that advances on every read (as the raw FPGA clock does). The decision runs once
+        // per loop before both feeders, so they always send the same setpoint; feeding() asserts it.
+        clockDriftPerRead = 0.004;
+        start();
+        boolean fed = false;
+        for (int i = 0; i < 30; i++) {
+            step();
+            fed |= feeding();
+        }
+        assertTrue(fed);
+        shift = false;
+        step();
+        assertEquals(0.0, spindexerOut);
+        assertEquals(0.0, kickerOut);
     }
 }

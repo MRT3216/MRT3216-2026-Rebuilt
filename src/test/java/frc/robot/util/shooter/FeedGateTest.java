@@ -157,6 +157,15 @@ class FeedGateTest {
     }
 
     @Test
+    void hoodAloneLeavingItsBandStopsTheBurst() {
+        assertEquals(6, loopsToFeed(20));
+        hood = 11.5; // 3.5 deg off; turret and permission steady
+        assertFalse(tick(), "hood left the continue band");
+        hood = 8.0;
+        assertEquals(6, loopsToFeed(20), "full hold again");
+    }
+
+    @Test
     void newBurstMustEarnTheHoldAgain() {
         assertEquals(6, loopsToFeed(20));
         shift = false;

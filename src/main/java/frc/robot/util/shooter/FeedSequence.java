@@ -17,8 +17,8 @@ import org.littletonrobotics.junction.Logger;
  * The shift-gated feed command, built from injected parts so the scheduler-level behavior is unit
  * tested with fake feeders. {@code ShooterSystem} passes the real spindexer and kicker.
  *
- * <p>After the one-time kicker clear, every loop asks {@link FeedGate} once (memoized by {@code
- * clock}) and both feeder setpoints come from that one decision, read in their own {@code
+ * <p>After the one-time kicker clear, every loop asks {@link FeedGate} once, before either feeder
+ * runs, and both feeder setpoints come from that one stored decision, read in their own {@code
  * execute}. So no feeder ever runs on an older decision: a burst starts on the loop readiness is
  * earned and stops on the loop permission or aim is lost.
  */
@@ -75,7 +75,7 @@ public final class FeedSequence {
      * @param measured the mechanisms' measurements
      * @param spindexerFeed makes the spindexer command that feeds on loops the supplier is true
      * @param kickerFeed makes the kicker command that feeds on loops the supplier is true
-     * @param clock loop timestamp in seconds (the same value for every read within one loop)
+     * @param clock timestamp in seconds for the readiness hold (read once per loop)
      */
     public static Command create(
             Command clear,
@@ -88,42 +88,42 @@ public final class FeedSequence {
             Function<BooleanSupplier, Command> spindexerFeed,
             Function<BooleanSupplier, Command> kickerFeed,
             DoubleSupplier clock) {
-        final double[] decidedAt = {Double.NaN};
+        // The decision runs as the FIRST child of the parallel group, so it executes before both
+        // feeders in every scheduler loop (ParallelCommandGroup keeps insertion order). Both feeders
+        // then read the same stored decision: they cannot disagree, whatever the clock does.
         final boolean[] feed = {false};
-        BooleanSupplier feedThisLoop =
-                () -> {
-                    double now = clock.getAsDouble();
-                    if (now != decidedAt[0]) {
-                        decidedAt[0] = now;
-                        var s =
-                                sample(
-                                        permission,
-                                        solution.get(),
-                                        aimDirection.get(),
-                                        flywheelTarget.get(),
-                                        measured,
-                                        now);
-                        feed[0] = gate.update(s);
-                        Logger.recordOutput(
-                                "Shooter/Feed/TurretErrorDeg",
-                                FeedGate.angleErrorDeg(s.turretMeasuredDeg(), s.turretAimDeg()));
-                        Logger.recordOutput(
-                                "Shooter/Feed/HoodErrorDeg", s.hoodMeasuredDeg() - s.hoodTargetDeg());
-                        Logger.recordOutput(
-                                "Shooter/Feed/FlywheelErrorRPM", s.flywheelMeasuredRpm() - s.flywheelTargetRpm());
-                        Logger.recordOutput("Shooter/Feed/Feeding", feed[0]);
-                    }
-                    return feed[0];
-                };
+        Command decide =
+                Commands.run(
+                        () -> {
+                            var s =
+                                    sample(
+                                            permission,
+                                            solution.get(),
+                                            aimDirection.get(),
+                                            flywheelTarget.get(),
+                                            measured,
+                                            clock.getAsDouble());
+                            feed[0] = gate.update(s);
+                            Logger.recordOutput(
+                                    "Shooter/Feed/TurretErrorDeg",
+                                    FeedGate.angleErrorDeg(s.turretMeasuredDeg(), s.turretAimDeg()));
+                            Logger.recordOutput(
+                                    "Shooter/Feed/HoodErrorDeg", s.hoodMeasuredDeg() - s.hoodTargetDeg());
+                            Logger.recordOutput(
+                                    "Shooter/Feed/FlywheelErrorRPM",
+                                    s.flywheelMeasuredRpm() - s.flywheelTargetRpm());
+                            Logger.recordOutput("Shooter/Feed/Feeding", feed[0]);
+                        });
+        BooleanSupplier feedThisLoop = () -> feed[0];
 
         return clear.andThen(
                         Commands.runOnce(
                                 () -> {
                                     gate.reset();
-                                    decidedAt[0] = Double.NaN;
                                     feed[0] = false;
                                 }),
-                        spindexerFeed.apply(feedThisLoop).alongWith(kickerFeed.apply(feedThisLoop)))
+                        Commands.parallel(
+                                decide, spindexerFeed.apply(feedThisLoop), kickerFeed.apply(feedThisLoop)))
                 .withName("FeedSequence");
     }
 }

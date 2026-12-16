@@ -466,7 +466,12 @@ public class ShooterSystem {
 
     // region Private helpers
 
-    /** The shared, once-per-loop shot solution for one command (see {@link ShotSolutionSupplier}). */
+    /**
+     * The shared, once-per-loop shot solution for one command (see {@link ShotSolutionSupplier}).
+     * Keyed on {@link Timer#getTimestamp()}: AdvantageKit's Logger sets that time source to its
+     * cycle timestamp, so it is the same for every read within one loop. (The raw FPGA clock is
+     * not, so it must never key a per-loop cache.)
+     */
     private static Supplier<HybridTurretUtil.ShotSolution> solutionFor(
             RobotMotion motion,
             Supplier<Translation3d> targetSupplier,
@@ -480,7 +485,7 @@ public class ShooterSystem {
                 kRefinementConvergenceEpsilon,
                 table,
                 shootMode,
-                Timer::getFPGATimestamp);
+                Timer::getTimestamp);
     }
 
     /**
@@ -534,7 +539,7 @@ public class ShooterSystem {
                 },
                 spindexer::feedShooterWhen,
                 kicker::feedShooterWhen,
-                Timer::getFPGATimestamp);
+                Timer::getTimestamp);
     }
 
     /**

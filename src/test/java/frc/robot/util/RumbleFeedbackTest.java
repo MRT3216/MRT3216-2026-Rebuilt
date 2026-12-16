@@ -44,6 +44,28 @@ class RumbleFeedbackTest {
         now = 0.5;
         rumble.update();
         assertEquals(1.0, out); // still the warning
+        now = 1.0; // warning (0.8 s) is over; the rejected cue must not play afterwards
+        rumble.update();
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
+    }
+
+    @Test
+    void enabledTicksAdvanceTheCueAndTurnItOff() {
+        rumble.request(Priority.AIMING, 0.2, 0.1, 0.2);
+        now = 0.1;
+        rumble.tick(false);
+        assertEquals(1.0, out);
+        now = 0.25;
+        rumble.tick(false);
+        assertEquals(0.0, out);
+        now = 0.4;
+        rumble.tick(false);
+        assertEquals(1.0, out);
+        now = 0.6;
+        rumble.tick(false);
+        assertEquals(0.0, out);
+        assertFalse(rumble.isPlaying());
     }
 
     @Test
@@ -63,6 +85,12 @@ class RumbleFeedbackTest {
         now = 1.0;
         rumble.request(Priority.TAG_SEEN, 0.2);
         assertEquals(1.0, out);
+        now = 1.1; // the new cue is still inside its own 0.2 s
+        rumble.update();
+        assertEquals(1.0, out);
+        now = 1.3;
+        rumble.update();
+        assertEquals(0.0, out);
     }
 
     @Test
@@ -78,6 +106,9 @@ class RumbleFeedbackTest {
         rumble.request(Priority.WARNING, 0.2);
         now = 0.3; // warning over
         rumble.request(Priority.TAG_SEEN, 0.2);
+        assertEquals(1.0, out);
+        now = 0.4; // after the warning's deadline, before the new cue's
+        rumble.update();
         assertEquals(1.0, out);
         now = 0.55; // past the new cue's 0.2 s deadline
         rumble.update();
@@ -98,6 +129,7 @@ class RumbleFeedbackTest {
         rumble.update();
         assertEquals(0.0, out); // warning's off segment, not aiming's
         rumble.request(Priority.AIMING, 0.5); // ignored while warning plays
+        assertEquals(0.0, out); // aiming did not take over the off segment
         now = 0.45;
         rumble.update();
         assertEquals(1.0, out); // warning's second on segment

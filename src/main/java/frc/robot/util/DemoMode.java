@@ -154,12 +154,15 @@ public final class DemoMode {
             boolean demoOn,
             double maxDeltaPerLoop,
             double scalar) {
+        if (!demoOn) {
+            // Demo mode off: the request passes through untouched.
+            return new ShapedDrive(linear, omega);
+        }
         Translation2d safeLinear =
                 Double.isFinite(linear.getX()) && Double.isFinite(linear.getY())
                         ? linear
                         : Translation2d.kZero;
-        Translation2d limited =
-                demoOn ? limitSpeedUp(previous, safeLinear, maxDeltaPerLoop) : safeLinear;
+        Translation2d limited = limitSpeedUp(previous, safeLinear, maxDeltaPerLoop);
         return new ShapedDrive(limited, capTurnRate(omega, maxAngularSpeed, demoOn, scalar));
     }
 
@@ -169,8 +172,8 @@ public final class DemoMode {
     }
 
     static double capTurnRate(double omega, double maxAngularSpeed, boolean demoOn, double scalar) {
-        if (!Double.isFinite(omega)) return 0.0;
         if (!demoOn) return omega;
+        if (!Double.isFinite(omega)) return 0.0;
         double max = maxAngularSpeed * (Double.isFinite(scalar) ? scalar : 0.0);
         return MathUtil.clamp(omega, -max, max);
     }
@@ -185,13 +188,19 @@ public final class DemoMode {
      */
     public static Translation2d limitSpeedUp(
             Translation2d previous, Translation2d target, double maxDeltaPerLoop) {
-        // Reversing: braking out of the old direction is immediate; only the speed-up in the new
-        // direction is limited, so measure it from standstill. Checked before the speed comparison
-        // so an equal-speed or slower reversal is limited too.
+        // The part of the old velocity that the new request gives up is free (braking is never
+        // limited): scale the old velocity down to the new speed, or to nothing when the request
+        // points backwards. Only the change from that base is limited, so a sideways turn at the
+        // same speed or a reversal is slewed too, while stopping and slowing stay immediate.
+        Translation2d base;
         if (previous.getX() * target.getX() + previous.getY() * target.getY() < 0.0) {
-            previous = Translation2d.kZero;
+            base = Translation2d.kZero;
+        } else if (previous.getNorm() > target.getNorm()) {
+            base = previous.times(target.getNorm() / previous.getNorm());
+        } else {
+            base = previous;
         }
-        if (target.getNorm() <= previous.getNorm()) return target;
+        previous = base;
         Translation2d delta = target.minus(previous);
         double len = delta.getNorm();
         if (len <= maxDeltaPerLoop) return target;

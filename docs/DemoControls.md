@@ -9,12 +9,12 @@ waiting for Daniel's yes on the buttons marked (new).
 |---|---|---|
 | Left stick | Drive | Speed set by the speed mode |
 | Right stick X | Rotate | |
-| **Back** | Arm / disarm the shooter (new for Rohpa; was A) | Nothing shoots until armed. Disable always disarms. |
+| **Back** | Arm / disarm the shooter (new for Rohpa; was A) | Nothing shoots until armed, **but only while `Demo/Enabled` is on**. With it off, arming does not apply, shooting is not gated and the LEDs are purple: do not rely on Back to prevent a shot. Disable always disarms. |
 | **B** | Safe-stop (new) | Stops flywheel and feeder and disarms, from any state. Press it first if anything looks wrong. |
 | **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. Anubis loses the defence-LED button. |
 | **LT** (hold) | Aim at the tag, no shot (**proposed remap for Anubis**; intake is on LT on this branch) | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
-| **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
-| **RB** (hold) | Manual shot (no tag) | Uses the selected preset. Needs armed. |
+| **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
+| **RB** (hold) | Manual shot (no tag) | Uses the selected preset. Needs armed (when `Demo/Enabled` is on). |
 | **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | Shown on the LEDs and dashboard. |
 | **LB** (hold) | Intake (**proposed remap for Anubis**; the code on this branch still has intake on LT) | |
 | **Y** | Eject / unjam (**proposed remap for Anubis**; the code on this branch still has eject on LB) | |

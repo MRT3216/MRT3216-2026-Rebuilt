@@ -97,7 +97,9 @@ class DemoModeSpeedTest {
     @Test
     void nonFiniteTurnRequestOrScalarStaysFinite() {
         assertEquals(0.0, DemoMode.capTurnRate(Double.NaN, 5.0, true, 0.3));
-        assertEquals(0.0, DemoMode.capTurnRate(Double.POSITIVE_INFINITY, 5.0, false, 1.0));
+        assertEquals(0.0, DemoMode.capTurnRate(Double.POSITIVE_INFINITY, 5.0, true, 1.0));
+        // demo off: untouched
+        assertEquals(4.0, DemoMode.capTurnRate(4.0, 5.0, false, 0.3));
         assertEquals(0.0, DemoMode.capTurnRate(2.0, 5.0, true, Double.NaN));
     }
 
@@ -224,13 +226,6 @@ class DemoModeSpeedTest {
     }
 
     @Test
-    void liveFastSelectionIsRevokedByThePeriodicHookWhileTheGateIsClosed() {
-        DemoMode.setStoredSpeedModeForTest(SpeedMode.FAST);
-        DemoMode.periodic(); // Demo/AllowFast defaults to off
-        assertEquals(SpeedMode.NORMAL, DemoMode.speedMode());
-    }
-
-    @Test
     void periodicRevokesFastWhileTheGateIsClosedEvenIfNobodyReadsTheMode() {
         try {
             DemoMode.setFastGateForTest(true);
@@ -243,5 +238,41 @@ class DemoModeSpeedTest {
             DemoMode.setFastGateForTest(null);
             DemoMode.onDisable();
         }
+    }
+
+    @Test
+    void sidewaysTurnAtTheSameSpeedIsLimited() {
+        Translation2d out =
+                DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(0.0, 0.30), 0.04);
+        // moved at most 0.04 from the old velocity
+        assertTrue(out.minus(new Translation2d(0.30, 0.0)).getNorm() <= 0.04 + 1e-9);
+        assertTrue(out.getY() > 0.0 && out.getY() < 0.30);
+    }
+
+    @Test
+    void nearPerpendicularSlowerTurnIsLimitedFromTheScaledOldVelocity() {
+        Translation2d out =
+                DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(0.0, 0.20), 0.04);
+        // base is the old velocity scaled to 0.20 (0.20, 0), then moved at most 0.04 toward target
+        assertTrue(out.minus(new Translation2d(0.20, 0.0)).getNorm() <= 0.04 + 1e-9);
+    }
+
+    @Test
+    void brakingAndStoppingStayImmediate() {
+        assertEquals(
+                new Translation2d(0.1, 0.0),
+                DemoMode.limitSpeedUp(new Translation2d(0.5, 0.0), new Translation2d(0.1, 0.0), 0.04));
+        assertEquals(
+                Translation2d.kZero,
+                DemoMode.limitSpeedUp(new Translation2d(0.5, 0.2), Translation2d.kZero, 0.04));
+    }
+
+    @Test
+    void demoOffPassesRequestsThroughUntouched() {
+        var out =
+                DemoMode.shapeDrive(
+                        Translation2d.kZero, new Translation2d(0.9, 0.0), 3.0, kMaxAngular, false, 0.01, 0.3);
+        assertEquals(0.9, out.linear().getX());
+        assertEquals(3.0, out.omega());
     }
 }

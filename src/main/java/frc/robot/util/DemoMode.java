@@ -53,7 +53,11 @@ public final class DemoMode {
     public static SpeedMode speedMode() {
         // Closing the FAST gate drops the stored selection too, so reopening it later does not bring
         // 80% back without another X press.
-        speedMode = revokeFast(speedMode, allowFast.get());
+        SpeedMode revoked = revokeFast(speedMode, allowFast.get());
+        if (revoked != speedMode) {
+            speedMode = revoked;
+            Logger.recordOutput("Demo/SpeedMode", speedMode.name());
+        }
         return speedMode;
     }
 
@@ -170,16 +174,22 @@ public final class DemoMode {
      */
     public static Translation2d limitSpeedUp(
             Translation2d previous, Translation2d target, double maxDeltaPerLoop) {
-        if (target.getNorm() <= previous.getNorm()) return target;
         // Reversing: braking out of the old direction is immediate; only the speed-up in the new
-        // direction is limited, so measure it from standstill.
+        // direction is limited, so measure it from standstill. Checked before the speed comparison
+        // so an equal-speed or slower reversal is limited too.
         if (previous.getX() * target.getX() + previous.getY() * target.getY() < 0.0) {
             previous = Translation2d.kZero;
         }
+        if (target.getNorm() <= previous.getNorm()) return target;
         Translation2d delta = target.minus(previous);
         double len = delta.getNorm();
         if (len <= maxDeltaPerLoop) return target;
         return previous.plus(delta.times(maxDeltaPerLoop / len));
+    }
+
+    /** Test hook: set the stored mode without going through the dashboard gate. */
+    static void setStoredSpeedModeForTest(SpeedMode mode) {
+        speedMode = mode;
     }
 
     public static boolean isShooterArmed() {

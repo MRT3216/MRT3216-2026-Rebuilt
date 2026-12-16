@@ -11,6 +11,8 @@ import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj2.command.Subsystem;
+import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,8 +25,11 @@ class DemoShotControlsTest {
     private static class Fake {
         int starts = 0;
         int ends = 0;
-        final Command command =
-                Commands.startEnd(() -> starts++, () -> ends++).withName("fake");
+        final Command command;
+
+        Fake(Subsystem requirement) {
+            command = Commands.startEnd(() -> starts++, () -> ends++, requirement).withName("fake");
+        }
 
         boolean running() {
             return starts > ends;
@@ -64,9 +69,11 @@ class DemoShotControlsTest {
         canShoot = true;
         hasTarget = true;
         armToggles = 0;
-        tagShot = new Fake();
-        tagAim = new Fake();
-        manualShot = new Fake();
+        // All three shot commands share one subsystem, like the real shooter commands do.
+        Subsystem shooter = new SubsystemBase() {};
+        tagShot = new Fake(shooter);
+        tagAim = new Fake(shooter);
+        manualShot = new Fake(shooter);
         controls =
                 new DemoShotControls(
                         pad.back(),
@@ -240,5 +247,64 @@ class DemoShotControlsTest {
         b(true);
         lt(true);
         assertEquals(0, tagAim.starts);
+    }
+
+    @Test
+    void losingTheTagEndsARunningTagShotAndRegainingItDoesNotRestartIt() {
+        rt(true);
+        assertTrue(tagShot.running());
+        hasTarget = false;
+        step();
+        assertFalse(tagShot.running());
+        hasTarget = true;
+        step();
+        assertEquals(1, tagShot.starts); // RT is still held, but a new press is needed
+    }
+
+    @Test
+    void releasingBWhileBackIsHeldDoesNotArm() {
+        b(true);
+        back(true);
+        assertEquals(0, armToggles);
+        b(false);
+        assertEquals(0, armToggles);
+    }
+
+    @Test
+    void anRtPressWithoutATagDoesNotCancelARunningManualShot() {
+        rb(true);
+        assertTrue(manualShot.running());
+        hasTarget = false;
+        rt(true);
+        assertTrue(manualShot.running());
+        assertEquals(0, tagShot.starts);
+    }
+
+    @Test
+    void anRtPressWhileBIsHeldDoesNotShoot() {
+        b(true);
+        rt(true);
+        assertEquals(0, tagShot.starts);
+    }
+
+    @Test
+    void ltDoesNotInterruptAManualShotAndAimResumesAfterwards() {
+        rb(true);
+        assertTrue(manualShot.running());
+        lt(true);
+        assertTrue(manualShot.running());
+        assertEquals(0, tagAim.starts);
+        rb(false);
+        assertFalse(manualShot.running());
+        assertTrue(tagAim.running()); // LT still held
+    }
+
+    @Test
+    void aManualShotPressDuringATagShotIsRefused() {
+        rt(true);
+        assertTrue(tagShot.running());
+        rb(true);
+        assertTrue(tagShot.running());
+        assertEquals(0, manualShot.starts);
     }
 }

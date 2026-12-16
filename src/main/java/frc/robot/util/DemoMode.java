@@ -227,11 +227,6 @@ public final class DemoMode {
         return !isEnabled() || shooterArmed;
     }
 
-    /** A tag shot may start at the RT press only when shooting is allowed and a tag is in view. */
-    public static boolean shotMayStart(boolean shootingAllowed, boolean tagInView) {
-        return shootingAllowed && tagInView;
-    }
-
     public static void toggleArmed() {
         setArmed(!shooterArmed);
     }

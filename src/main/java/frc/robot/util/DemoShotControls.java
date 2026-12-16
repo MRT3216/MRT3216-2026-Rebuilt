@@ -10,11 +10,13 @@ import java.util.function.BooleanSupplier;
  * a simulated controller and fake shot commands.
  *
  * <ul>
- *   <li>Back arms/disarms, but not while B (safe-stop) is held.
- *   <li>RT starts the tag shot only on the press, and only if shooting is allowed, B is up and a
- *       tag is in view at that moment. The shot ends if shooting stops being allowed or B is held.
- *   <li>RB starts the manual shot the same way, without the tag condition.
- *   <li>LT aims at the tag only while RT and B are up and a tag is in view.
+ *   <li>Back arms/disarms on its own press, but not while B (safe-stop) is held.
+ *   <li>RT starts the tag shot only on the press, and only if shooting is allowed, B is up, a tag
+ *       is in view and no manual shot is running. The shot ends on release, when shooting stops
+ *       being allowed, or when the tag sighting is lost.
+ *   <li>RB starts the manual shot the same way, without the tag condition, and not while a tag
+ *       shot is running.
+ *   <li>LT aims at the tag only while no shot is running, B is up and a tag is in view.
  * </ul>
  */
 public class DemoShotControls {
@@ -48,30 +50,59 @@ public class DemoShotControls {
             Command manualShot) {
         Trigger notSafeStop = b.negate();
 
-        back.and(notSafeStop).onTrue(Commands.runOnce(toggleArmed));
+        // Back arms only on its own press: releasing B while Back is held must not count as a press.
+        back.onTrue(
+                Commands.runOnce(
+                        () -> {
+                            if (!b.getAsBoolean()) {
+                                toggleArmed.run();
+                            }
+                        }));
 
         BooleanSupplier allowed = () -> canShoot.getAsBoolean() && !b.getAsBoolean();
-        BooleanSupplier tagMayStart = () -> allowed.getAsBoolean() && hasTarget.getAsBoolean();
 
-        rt.whileTrue(
-                Commands.either(
-                        tagShot
-                                .until(() -> !allowed.getAsBoolean())
-                                .beforeStarting(() -> tagShotRunning = true)
-                                .finallyDo(() -> tagShotRunning = false),
-                        Commands.none(),
-                        tagMayStart));
+        // Shots are started from a one-off action on the button press, so a refused press never
+        // reserves the shot subsystems or interrupts a shot that is already running. Each shot ends
+        // when its button is released or shooting stops being allowed; the tag shot also ends when the
+        // tag sighting is lost.
+        Command tagShotRun =
+                tagShot
+                        .until(
+                                () ->
+                                        !rt.getAsBoolean()
+                                                || !allowed.getAsBoolean()
+                                                || !hasTarget.getAsBoolean())
+                        .beforeStarting(() -> tagShotRunning = true)
+                        .finallyDo(() -> tagShotRunning = false);
+        Command manualShotRun =
+                manualShot
+                        .until(() -> !rb.getAsBoolean() || !allowed.getAsBoolean())
+                        .beforeStarting(() -> manualShotRunning = true)
+                        .finallyDo(() -> manualShotRunning = false);
 
-        lt.and(rt.negate()).and(notSafeStop).and(hasTarget::getAsBoolean).whileTrue(tagAim);
+        // One shot at a time: a press is refused while the other shot is running.
+        rt.onTrue(
+                Commands.runOnce(
+                        () -> {
+                            if (allowed.getAsBoolean()
+                                    && hasTarget.getAsBoolean()
+                                    && !manualShotRunning) {
+                                tagShotRun.schedule();
+                            }
+                        }));
+        rb.onTrue(
+                Commands.runOnce(
+                        () -> {
+                            if (allowed.getAsBoolean() && !tagShotRunning) {
+                                manualShotRun.schedule();
+                            }
+                        }));
 
-        rb.whileTrue(
-                Commands.either(
-                        manualShot
-                                .until(() -> !allowed.getAsBoolean())
-                                .beforeStarting(() -> manualShotRunning = true)
-                                .finallyDo(() -> manualShotRunning = false),
-                        Commands.none(),
-                        allowed));
+        // LT aims only while no shot is running and B is up; it resumes when the shot ends.
+        lt.and(notSafeStop)
+                .and(() -> !tagShotRunning && !manualShotRunning)
+                .and(hasTarget::getAsBoolean)
+                .whileTrue(tagAim);
     }
 
     /** True only while the tag-shot command is actually running. */

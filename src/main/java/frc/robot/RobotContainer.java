@@ -356,14 +356,27 @@ public class RobotContainer {
         // sighting, so it never shoots blind. The drive default also turns toward the same target.
         Trigger tagShot = driverController.rightTrigger().and(shooterArmed).and(tagTarget::hasTarget);
         Trigger tagShotHeld = driverController.rightTrigger();
-        tagShot.whileTrue(
-                shooterSystem.hybridAimAndShoot(
-                        () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
-                        () -> tagTarget.getTarget().orElse(hubTarget()),
-                        3,
-                        ShootingLookupTable.Mode.HUB,
-                        () -> currentShootMode));
+        // Armed and not in safe-stop is checked once when the shot would start (RT down with a tag in
+        // view) and ends the shot when it stops being true. Arming or releasing B while RT is already
+        // held never starts a shot.
+        BooleanSupplier tagShotAllowed =
+                () -> DemoMode.canShoot() && !driverController.b().getAsBoolean();
+        driverController
+                .rightTrigger()
+                .and(tagTarget::hasTarget)
+                .whileTrue(
+                        Commands.either(
+                                shooterSystem
+                                        .hybridAimAndShoot(
+                                                () -> drive.getPose(),
+                                                () -> drive.getChassisSpeeds(),
+                                                () -> tagTarget.getTarget().orElse(hubTarget()),
+                                                3,
+                                                ShootingLookupTable.Mode.HUB,
+                                                () -> currentShootMode)
+                                        .until(() -> !tagShotAllowed.getAsBoolean()),
+                                Commands.none(),
+                                tagShotAllowed));
 
         // Left trigger: aim at the tag without shooting (turret and drivetrain turn to it).
         // RT has priority: LT only aims while RT is up, and re-starts when RT is released.

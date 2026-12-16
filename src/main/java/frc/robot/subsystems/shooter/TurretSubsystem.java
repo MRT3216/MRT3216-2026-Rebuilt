@@ -2,7 +2,10 @@ package frc.robot.subsystems.shooter;
 
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Degrees;
+import static edu.wpi.first.units.Units.DegreesPerSecond;
 import static edu.wpi.first.units.Units.Rotations;
+import static edu.wpi.first.units.Units.RotationsPerSecond;
+import static edu.wpi.first.units.Units.RotationsPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Volts;
 import static frc.robot.subsystems.shooter.ShooterConstants.TurretConstants.kA;
 import static frc.robot.subsystems.shooter.ShooterConstants.TurretConstants.kA_sim;
@@ -44,6 +47,7 @@ import com.revrobotics.spark.SparkMax;
 import edu.wpi.first.math.controller.SimpleMotorFeedforward;
 import edu.wpi.first.math.system.plant.DCMotor;
 import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -53,6 +57,9 @@ import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Robot;
 import frc.robot.constants.Constants;
 import frc.robot.constants.RobotMap;
+import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
+import frc.robot.util.control.GoalVelocityEstimator;
+import frc.robot.util.control.ProfiledMechanismController;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.AutoLog;
@@ -115,6 +122,9 @@ public class TurretSubsystem extends SubsystemBase {
 
         /** Measured motor current draw. */
         public Current current = Amps.of(0);
+
+        /** Turret angular velocity (from the NEO encoder). */
+        public AngularVelocity velocity = DegreesPerSecond.of(0);
     }
 
     private final TurretInputsAutoLogged turretInputs = new TurretInputsAutoLogged();
@@ -144,6 +154,44 @@ public class TurretSubsystem extends SubsystemBase {
     private final SmartMotorController smartMotor;
 
     private final Pivot turret;
+
+    /** roboRIO profile + feedforward used when {@link TurretConstants#kUseProfiledControl} is on. */
+    private final ProfiledMechanismController profiled =
+            new ProfiledMechanismController(
+                    new ProfiledMechanismController.Gains(
+                            TurretConstants.kProfiledS,
+                            TurretConstants.kProfiledV,
+                            TurretConstants.kProfiledA,
+                            0.0,
+                            TurretConstants.kProfiledP,
+                            TurretConstants.kProfiledD),
+                    new ProfiledMechanismController.Limits(
+                            TurretConstants.kProfiledMaxVelocity.in(RotationsPerSecond),
+                            TurretConstants.kProfiledMaxAccel.in(RotationsPerSecondPerSecond),
+                            TurretConstants.kProfiledMaxVolts,
+                            kSoftLimitMin.in(Rotations),
+                            kSoftLimitMax.in(Rotations),
+                            Degrees.of(1).in(Rotations),
+                            TurretConstants.kProfiledStaticDeadband.in(Rotations),
+                            Degrees.of(30).in(Rotations),
+                            0.0));
+
+    private final GoalVelocityEstimator goalVelocity =
+            new GoalVelocityEstimator(
+                    TurretConstants.kTrackingMaxStep.in(Rotations),
+                    TurretConstants.kProfiledMaxVelocity.in(RotationsPerSecond),
+                    0.5);
+
+    private static final double kLoopSeconds = 0.02;
+
+    /**
+     * True when the boot position is known: the CRT solve succeeded, or CRT is off and the turret is
+     * trusted to start at {@code kStartingPosition}. Profiled output is 0 V otherwise.
+     */
+    private boolean positionTrusted = false;
+
+    /** Goal of the running profiled command, for {@link #getTarget()} and logging. */
+    private Angle profiledGoal = null;
 
     // endregion
 
@@ -182,11 +230,13 @@ public class TurretSubsystem extends SubsystemBase {
         // Encoder 2: PWM absolute encoder on RoboRIO DIO (10T pinion).
         // Falls back to kStartingPosition if CRT is disabled or the solve fails.
         Angle startingPosition = kStartingPosition;
+        positionTrusted = !kUseCRT;
 
         if (kUseCRT) {
             Optional<Angle> crtResult = attemptCRTSolve();
             if (crtResult.isPresent()) {
                 startingPosition = crtResult.get();
+                positionTrusted = true;
             } else {
                 DriverStation.reportWarning(
                         "[Turret CRT] Solve failed (status="
@@ -357,7 +407,11 @@ public class TurretSubsystem extends SubsystemBase {
         Logger.recordOutput("Shooter/Turret/PositionDegrees", turretInputs.angle.in(Degrees));
         turretInputs.volts = smartMotor.getVoltage();
         turretInputs.current = smartMotor.getStatorCurrent();
-        turretInputs.setpoint = smartMotor.getMechanismPositionSetpoint().orElse(Degrees.of(0));
+        turretInputs.velocity = smartMotor.getMechanismVelocity();
+        turretInputs.setpoint =
+                profiledGoal != null
+                        ? profiledGoal
+                        : smartMotor.getMechanismPositionSetpoint().orElse(Degrees.of(0));
         Logger.recordOutput(
                 "Mechanisms/TurretIsMoving",
                 Math.abs(turretInputs.setpoint.in(Degrees) - turretInputs.angle.in(Degrees)) > 1.0);
@@ -390,11 +444,11 @@ public class TurretSubsystem extends SubsystemBase {
      * <h4>Why position-aware?</h4>
      *
      * The shot solver ({@link frc.robot.util.shooter.HybridTurretUtil}) computes a robot-relative
-     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Our turret can reach ±180°
-     * (soft limits), so the full {@code atan2} range is covered. A 10° dead zone exists on each side
-     * between the soft limits (±180°) and the hard stops (±190°). The position-aware candidate
-     * selection avoids unnecessarily long rotation swings if the turret is near a limit and the
-     * target moves across ±180°.
+     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Anubis's turret only
+     * reaches −90° to +155° (soft limits), so part of that range is unreachable: the drivetrain
+     * heading assist keeps the target inside the window, and this method clamps to the nearest
+     * limit otherwise. Choosing the candidate nearest the current position matters when a target
+     * crosses ±180°: +170° and −190° are the same direction, and only one may be reachable.
      *
      * <h4>Algorithm</h4>
      *
@@ -479,6 +533,9 @@ public class TurretSubsystem extends SubsystemBase {
      * when no setpoint is available.
      */
     public Angle getTarget() {
+        if (profiledGoal != null) {
+            return profiledGoal;
+        }
         return smartMotor.getMechanismPositionSetpoint().orElse(getPosition());
     }
 
@@ -503,6 +560,9 @@ public class TurretSubsystem extends SubsystemBase {
      * @return A command to track the supplier's angle with wrap-around.
      */
     public Command setAngle(Supplier<Angle> angle) {
+        if (TurretConstants.kUseProfiledControl) {
+            return profiledTrack(angle);
+        }
         return turret.setAngle(() -> wrapAngle(angle.get()));
     }
 
@@ -514,7 +574,68 @@ public class TurretSubsystem extends SubsystemBase {
      * @return A command to set and maintain the requested angle.
      */
     public Command setAngle(Angle angle) {
+        if (TurretConstants.kUseProfiledControl) {
+            return profiledTrack(() -> angle);
+        }
         return turret.setAngle(wrapAngle(angle));
+    }
+
+    /**
+     * Profiled tracking: each loop the requested angle goes through {@link #wrapAngle(Angle)}, its
+     * rate of change is estimated (so a moving target is led, not chased), and the profiled
+     * controller turns it into a voltage. Sets 0 V when the command ends or is interrupted, and
+     * outputs nothing at all if the boot position is not trusted.
+     *
+     * @param angle supplier of the requested turret angle
+     * @return a command that never ends on its own
+     */
+    public Command profiledTrack(Supplier<Angle> angle) {
+        return startRun(
+                        () -> {
+                            smartMotor.stopClosedLoopController();
+                            goalVelocity.reset();
+                            profiled.reset(
+                                    turretInputs.angle.in(Rotations),
+                                    turretInputs.velocity.in(RotationsPerSecond));
+                        },
+                        () -> driveProfiled(wrapAngle(angle.get())))
+                .finallyDo(
+                        () -> {
+                            smartMotor.setVoltage(Volts.of(0));
+                            profiledGoal = null;
+                        })
+                .withName("Turret.ProfiledTrack");
+    }
+
+    private void driveProfiled(Angle wrappedGoal) {
+        profiledGoal = wrappedGoal;
+        if (!positionTrusted) {
+            smartMotor.setVoltage(Volts.of(0));
+            Logger.recordOutput("Shooter/Turret/Profiled/PositionTrusted", false);
+            Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", 0.0);
+            return;
+        }
+        double goal = wrappedGoal.in(Rotations);
+        double goalRate = goalVelocity.update(goal, kLoopSeconds);
+        ProfiledMechanismController.Output out =
+                profiled.calculate(
+                        turretInputs.angle.in(Rotations),
+                        turretInputs.velocity.in(RotationsPerSecond),
+                        goal,
+                        goalRate,
+                        kLoopSeconds);
+        smartMotor.setVoltage(Volts.of(out.volts()));
+
+        Logger.recordOutput("Shooter/Turret/Profiled/PositionTrusted", true);
+        Logger.recordOutput("Shooter/Turret/Profiled/GoalDeg", out.goalPosition() * 360.0);
+        Logger.recordOutput("Shooter/Turret/Profiled/GoalVelocityDegPerSec", goalRate * 360.0);
+        Logger.recordOutput("Shooter/Turret/Profiled/ReferenceDeg", out.referencePosition() * 360.0);
+        Logger.recordOutput(
+                "Shooter/Turret/Profiled/ReferenceVelocityDegPerSec", out.referenceVelocity() * 360.0);
+        Logger.recordOutput("Shooter/Turret/Profiled/FeedforwardVolts", out.feedforwardVolts());
+        Logger.recordOutput("Shooter/Turret/Profiled/FeedbackVolts", out.feedbackVolts());
+        Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", out.volts());
+        Logger.recordOutput("Shooter/Turret/Profiled/AtGoal", out.atGoal());
     }
 
     // endregion

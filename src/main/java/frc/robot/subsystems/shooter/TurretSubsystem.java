@@ -444,11 +444,11 @@ public class TurretSubsystem extends SubsystemBase {
      * <h4>Why position-aware?</h4>
      *
      * The shot solver ({@link frc.robot.util.shooter.HybridTurretUtil}) computes a robot-relative
-     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Our turret can reach ±180°
-     * (soft limits), so the full {@code atan2} range is covered. A 10° dead zone exists on each side
-     * between the soft limits (±180°) and the hard stops (±190°). The position-aware candidate
-     * selection avoids unnecessarily long rotation swings if the turret is near a limit and the
-     * target moves across ±180°.
+     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Anubis's turret only
+     * reaches −90° to +155° (soft limits), so part of that range is unreachable: the drivetrain
+     * heading assist keeps the target inside the window, and this method clamps to the nearest
+     * limit otherwise. Choosing the candidate nearest the current position matters when a target
+     * crosses ±180°: +170° and −190° are the same direction, and only one may be reachable.
      *
      * <h4>Algorithm</h4>
      *

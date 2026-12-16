@@ -520,6 +520,8 @@ public class ShooterSystem {
                 },
                 solutionSupplier,
                 aimDirection,
+                HybridAimingConstants.kTurretHomeAngleDeg + HybridAimingConstants.kTurretMinDeg,
+                HybridAimingConstants.kTurretHomeAngleDeg + HybridAimingConstants.kTurretMaxDeg,
                 flywheelTarget,
                 new FeedSequence.Measurements() {
                     @Override

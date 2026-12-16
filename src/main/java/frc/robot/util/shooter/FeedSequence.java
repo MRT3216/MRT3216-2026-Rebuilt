@@ -42,13 +42,16 @@ public final class FeedSequence {
     }
 
     /**
-     * Builds this loop's gate sample. The hood target is taken from the shot solution and the turret
+     * Builds this loop's gate sample (the aim counts as reachable only inside [{@code minAimDeg},
+     * {@code maxAimDeg}]). The hood target is taken from the shot solution and the turret
      * and flywheel targets from what the command computes this loop: no subsystem setpoint enters.
      */
     public static FeedGate.Sample sample(
             Permission permission,
             HybridTurretUtil.ShotSolution shot,
             Angle aimDirection,
+            double minAimDeg,
+            double maxAimDeg,
             AngularVelocity flywheelTarget,
             Measurements measured,
             double nowSeconds) {
@@ -58,6 +61,7 @@ public final class FeedSequence {
                 shot.isValid(),
                 measured.turretAngle().in(Degrees),
                 aimDirection.in(Degrees),
+                FeedGate.reachable(aimDirection.in(Degrees), minAimDeg, maxAimDeg),
                 measured.hoodAngle().in(Degrees),
                 shot.hoodAngle().in(Degrees),
                 measured.flywheelVelocity().in(RPM),
@@ -71,6 +75,8 @@ public final class FeedSequence {
      * @param permission demo mode and hub-shift flags
      * @param solution the memoized shot solution
      * @param aimDirection the robot-relative turret direction the shot needs, unclamped
+     * @param minAimDeg lower end of the turret's travel window (robot-relative degrees)
+     * @param maxAimDeg upper end of the turret's travel window
      * @param flywheelTarget the flywheel speed the command is commanding
      * @param measured the mechanisms' measurements
      * @param spindexerFeed makes the spindexer command that feeds on loops the supplier is true
@@ -83,6 +89,8 @@ public final class FeedSequence {
             Permission permission,
             Supplier<HybridTurretUtil.ShotSolution> solution,
             Supplier<Angle> aimDirection,
+            double minAimDeg,
+            double maxAimDeg,
             Supplier<AngularVelocity> flywheelTarget,
             Measurements measured,
             Function<BooleanSupplier, Command> spindexerFeed,
@@ -100,6 +108,8 @@ public final class FeedSequence {
                                             permission,
                                             solution.get(),
                                             aimDirection.get(),
+                                            minAimDeg,
+                                            maxAimDeg,
                                             flywheelTarget.get(),
                                             measured,
                                             clock.getAsDouble());

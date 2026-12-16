@@ -45,6 +45,8 @@ class FeedSequenceTest {
     private int feederLoops;
 
     private Command sequence;
+    private int clears;
+    private int gateEvaluations;
 
     private static HybridTurretUtil.ShotSolution shot(double hoodDeg, boolean valid) {
         return new HybridTurretUtil.ShotSolution(
@@ -85,17 +87,34 @@ class FeedSequenceTest {
         spindexerOut = -1.0;
         kickerOut = -1.0;
         feederLoops = 0;
+        clears = 0;
+        gateEvaluations = 0;
+        sequence = null;
     }
 
     /** Builds and schedules the real sequence, then runs until the feeders execute once. */
     private void start() {
-        sequence =
-                FeedSequence.create(
-                        Commands.none(),
+        if (sequence == null) {
+            sequence = build();
+        }
+        feederLoops = 0;
+        CommandScheduler.getInstance().schedule(sequence);
+        // Run until the feeders are executing (clear, then reset, then feeders).
+        for (int i = 0; i < 10 && feederLoops == 0; i++) {
+            step();
+        }
+        assertTrue(feederLoops > 0, "feeders never started");
+    }
+
+    /** The real sequence with a counting kicker clear and the Anubis travel window. */
+    private Command build() {
+        return FeedSequence.create(
+                        Commands.runOnce(() -> clears++),
                         new FeedGate(kTol),
                         new FeedSequence.Permission() {
                             @Override
                             public boolean demoMode() {
+                                gateEvaluations++; // read exactly once per gate decision
                                 return demo;
                             }
 
@@ -106,6 +125,8 @@ class FeedSequenceTest {
                         },
                         () -> shot,
                         () -> Degrees.of(aimDeg),
+                        -90.0,
+                        155.0,
                         () -> RPM.of(flywheelTargetRpm),
                         new FeedSequence.Measurements() {
                             @Override
@@ -130,12 +151,6 @@ class FeedSequenceTest {
                             now += clockDriftPerRead;
                             return t;
                         });
-        CommandScheduler.getInstance().schedule(sequence);
-        // Run until the feeders are executing (clear, then reset, then feeders).
-        for (int i = 0; i < 10 && feederLoops == 0; i++) {
-            step();
-        }
-        assertTrue(feederLoops > 0, "feeders never started");
     }
 
     @AfterEach
@@ -278,5 +293,52 @@ class FeedSequenceTest {
         step();
         assertEquals(0.0, spindexerOut);
         assertEquals(0.0, kickerOut);
+    }
+
+    @Test
+    void aimOneDegreePastTheStopNeverFeeds() {
+        aimDeg = 156.0;
+        turretDeg = 155.0;
+        start();
+        assertEquals(-1, loopsToFeed(50));
+    }
+
+    @Test
+    void clearRunsOncePerTriggerPullNotPerWindow() {
+        start();
+        assertEquals(1, clears);
+        assertTrue(feeding() || loopsToFeed(20) > 0);
+        shift = false; // window closes ...
+        step();
+        assertEquals(0.0, spindexerOut);
+        shift = true; // ... and reopens: no second clear, full hold again
+        assertEquals(6, loopsToFeed(20));
+        assertEquals(1, clears);
+    }
+
+    @Test
+    void cancelStopsFeedersAndRescheduleStartsFresh() {
+        start();
+        assertTrue(feeding() || loopsToFeed(20) > 0);
+        CommandScheduler.getInstance().cancel(sequence);
+        double before = spindexerOut;
+        step();
+        assertEquals(before, spindexerOut, "fake feeders stop executing once cancelled");
+        assertTrue(!sequence.isScheduled());
+        // Same command object, scheduled again: clears again and must re-earn the hold.
+        start();
+        assertEquals(2, clears);
+        assertEquals(0.0, spindexerOut, "first loop after reschedule does not feed");
+        assertEquals(5, loopsToFeed(20), "hold restarted at the first feeder loop");
+    }
+
+    @Test
+    void gateIsEvaluatedExactlyOncePerLoop() {
+        start();
+        for (int i = 0; i < 20; i++) {
+            int before = gateEvaluations;
+            step();
+            assertEquals(1, gateEvaluations - before, "loop " + i);
+        }
     }
 }

@@ -16,6 +16,8 @@ package frc.robot.util.shooter;
  *   <li><b>Continue:</b> a burst keeps feeding while allowed and while the turret and hood stay
  *       within the wider continue tolerances. The flywheel is not checked mid-burst, because each
  *       ball pulls its speed down.
+ *   <li><b>Reachable:</b> the needed direction must lie inside the turret's travel window, both to
+ *       start and to continue; a turret parked at its stop just short of a target never feeds.
  *   <li>When a burst ends, the next one must earn the full hold again.
  * </ul>
  */
@@ -47,6 +49,7 @@ public final class FeedGate {
             boolean solutionValid,
             double turretMeasuredDeg,
             double turretAimDeg,
+            boolean aimReachable,
             double hoodMeasuredDeg,
             double hoodTargetDeg,
             double flywheelMeasuredRpm,
@@ -64,6 +67,19 @@ public final class FeedGate {
     /** True when feeding is permitted at all (window and validity). */
     public static boolean allowed(boolean demoMode, boolean shiftActive, boolean solutionValid) {
         return (demoMode || shiftActive) && solutionValid;
+    }
+
+    /**
+     * True when {@code aimDeg} (any wrap) lies inside the travel window [{@code minDeg}, {@code
+     * maxDeg}] for some representation {@code aimDeg + 360k}.
+     */
+    public static boolean reachable(double aimDeg, double minDeg, double maxDeg) {
+        if (!Double.isFinite(aimDeg)) return false;
+        double a = aimDeg % 360.0;
+        for (double c : new double[] {a - 360.0, a, a + 360.0}) {
+            if (c >= minDeg && c <= maxDeg) return true;
+        }
+        return false;
     }
 
     /** Shortest signed difference {@code measured − target} in degrees, in [−180, 180). */
@@ -84,6 +100,7 @@ public final class FeedGate {
         if (feeding) {
             feeding =
                     allowed
+                            && s.aimReachable()
                             && within(turretErr, tolerances.turretContinueDeg())
                             && within(hoodErr, tolerances.hoodContinueDeg());
             if (!feeding) {
@@ -94,6 +111,7 @@ public final class FeedGate {
 
         boolean ready =
                 allowed
+                        && s.aimReachable()
                         && Double.isFinite(s.nowSeconds())
                         && within(turretErr, tolerances.turretStartDeg())
                         && within(hoodErr, tolerances.hoodStartDeg())

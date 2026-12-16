@@ -52,6 +52,7 @@ class FeedGateTest {
                                 valid,
                                 turret,
                                 turretAim,
+                                FeedGate.reachable(turretAim, -90.0, 155.0),
                                 hood,
                                 hoodTarget,
                                 flywheel,
@@ -119,13 +120,43 @@ class FeedGateTest {
     }
 
     @Test
+    void aimJustPastTheTravelLimitNeverFeeds() {
+        turretAim = 156.0; // 1 deg past the +155 stop; turret parked on the stop reads 1 deg error
+        turret = 155.0;
+        assertEquals(-1, loopsToFeed(50));
+        settledOnTarget();
+        turretAim = -91.0;
+        turret = -90.0;
+        assertEquals(-1, loopsToFeed(50), "same at the -90 stop");
+    }
+
+    @Test
+    void aimLeavingTheWindowMidBurstStopsIt() {
+        turretAim = 154.0;
+        turret = 154.0;
+        assertEquals(6, loopsToFeed(20));
+        turretAim = 157.0; // turret at its stop would be 2 deg short: inside the continue band
+        turret = 155.0;
+        assertFalse(tick(), "unreachable aim ends the burst");
+    }
+
+    @Test
+    void reachableHandlesWrap() {
+        assertTrue(FeedGate.reachable(155.0, -90.0, 155.0));
+        assertFalse(FeedGate.reachable(155.1, -90.0, 155.0));
+        assertTrue(FeedGate.reachable(-250.0, -90.0, 155.0), "-250 is the same direction as +110");
+        assertFalse(FeedGate.reachable(-200.0, -90.0, 155.0), "-200 is +160: past the stop");
+        assertFalse(FeedGate.reachable(Double.NaN, -90.0, 155.0));
+    }
+
+    @Test
     void turretErrorWrapsAcross180() {
         assertEquals(-2.0, FeedGate.angleErrorDeg(178.0, -180.0), 1e-9);
         assertEquals(2.0, FeedGate.angleErrorDeg(-178.0, 180.0), 1e-9);
         assertEquals(0.0, FeedGate.angleErrorDeg(-90.0, 270.0), 1e-9);
-        turret = -179.0;
-        turretAim = 180.0;
-        assertEquals(6, loopsToFeed(20), "1 deg apart across the seam counts as aimed");
+        turret = 154.0;
+        turretAim = -206.0; // the same direction as +154, written the other way round
+        assertEquals(6, loopsToFeed(20), "same direction in another wrap counts as aimed");
     }
 
     @Test

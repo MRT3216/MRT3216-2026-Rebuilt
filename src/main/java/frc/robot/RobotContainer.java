@@ -273,11 +273,13 @@ public class RobotContainer {
                         () -> -driverController.getRightX(),
                         () -> tagTarget.getTarget().orElse(hubTarget()).toTranslation2d(),
                         () -> drive.getPose(),
+                        // The real demo bindings turn the drivetrain only while a tag shot or the LT
+                        // aim is actually running; other modes keep the raw trigger behavior.
                         () ->
-                                !driverController.b().getAsBoolean()
-                                        && (driverController.getRightTriggerAxis() > 0.5
-                                                || (driverController.getLeftTriggerAxis() > 0.5
-                                                        && tagTarget.hasTarget())),
+                                shotControls != null
+                                        ? shotControls.isAimActive()
+                                        : (driverController.getRightTriggerAxis() > 0.5
+                                                || driverController.getLeftTriggerAxis() > 0.5),
                         () ->
                                 DemoMode.speedScalar()
                                         * ((driverController.getRightTriggerAxis() > 0.5
@@ -344,13 +346,25 @@ public class RobotContainer {
      * D-pad preset (armed only), LB = intake, Y = eject and unjam, A = agitate, B = safe-stop, X =
      * speed mode.
      */
+    private DemoShotControls shotControls;
+
     private void configureRealButtonBindings() {
+        // The demo shot and aim use the last sighted tag position, never the hub: they only start
+        // with a tag in view and end when it is lost, so this is the tag's own position.
+        final edu.wpi.first.math.geometry.Translation3d[] lastTag =
+                new edu.wpi.first.math.geometry.Translation3d[1];
+        final java.util.function.Supplier<edu.wpi.first.math.geometry.Translation3d> demoTarget =
+                () -> {
+                    tagTarget.getTarget().ifPresent(t -> lastTag[0] = t);
+                    return lastTag[0] != null ? lastTag[0] : hubTarget();
+                };
+
         // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
         // they can be tested without hardware.
         // The preset is read once when the manual shot starts, so D-pad or dashboard edits during a
         // shot do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
         final double[] shot = new double[3];
-        DemoShotControls shotControls =
+        shotControls =
                 new DemoShotControls(
                         driverController.back(),
                         driverController.b(),
@@ -363,14 +377,14 @@ public class RobotContainer {
                         shooterSystem.hybridAimAndShoot(
                                 () -> drive.getPose(),
                                 () -> drive.getChassisSpeeds(),
-                                () -> tagTarget.getTarget().orElse(hubTarget()),
+                                demoTarget,
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),
                         shooterSystem.hybridAim(
                                 () -> drive.getPose(),
                                 () -> drive.getChassisSpeeds(),
-                                () -> tagTarget.getTarget().orElse(hubTarget()),
+                                demoTarget,
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),

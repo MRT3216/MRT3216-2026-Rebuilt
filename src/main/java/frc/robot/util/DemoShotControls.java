@@ -22,6 +22,7 @@ import java.util.function.BooleanSupplier;
 public class DemoShotControls {
     private boolean tagShotRunning = false;
     private boolean manualShotRunning = false;
+    private boolean aimRunning = false;
 
     /**
      * @param back arm/disarm button
@@ -67,18 +68,27 @@ public class DemoShotControls {
         // tag sighting is lost.
         Command tagShotRun =
                 tagShot
-                        .until(
-                                () ->
-                                        !rt.getAsBoolean()
-                                                || !allowed.getAsBoolean()
-                                                || !hasTarget.getAsBoolean())
                         .beforeStarting(() -> tagShotRunning = true)
                         .finallyDo(() -> tagShotRunning = false);
         Command manualShotRun =
                 manualShot
-                        .until(() -> !rb.getAsBoolean() || !allowed.getAsBoolean())
                         .beforeStarting(() -> manualShotRunning = true)
                         .finallyDo(() -> manualShotRunning = false);
+
+        // A running shot is cancelled by a trigger, which is polled before commands execute, so no
+        // shot work runs on the cycle that detects a release, a disarm, B or a lost tag.
+        new Trigger(
+                        () ->
+                                tagShotRunning
+                                        && (!rt.getAsBoolean()
+                                                || !allowed.getAsBoolean()
+                                                || !hasTarget.getAsBoolean()))
+                .onTrue(Commands.runOnce(tagShotRun::cancel));
+        new Trigger(
+                        () ->
+                                manualShotRunning
+                                        && (!rb.getAsBoolean() || !allowed.getAsBoolean()))
+                .onTrue(Commands.runOnce(manualShotRun::cancel));
 
         // One shot at a time: a press is refused while the other shot is running.
         rt.onTrue(
@@ -102,7 +112,15 @@ public class DemoShotControls {
         lt.and(notSafeStop)
                 .and(() -> !tagShotRunning && !manualShotRunning)
                 .and(hasTarget::getAsBoolean)
-                .whileTrue(tagAim);
+                .whileTrue(
+                        tagAim
+                                .beforeStarting(() -> aimRunning = true)
+                                .finallyDo(() -> aimRunning = false));
+    }
+
+    /** True while the drivetrain should turn toward the tag: a tag shot or the LT aim is running. */
+    public boolean isAimActive() {
+        return tagShotRunning || aimRunning;
     }
 
     /** True only while the tag-shot command is actually running. */

@@ -272,13 +272,54 @@ class DemoShotControlsTest {
     }
 
     @Test
-    void anRtPressWithoutATagDoesNotCancelARunningManualShot() {
+    void aRefusedRtPressDuringAManualShotDoesNotCancelItOrStartATagShotLater() {
         rb(true);
         assertTrue(manualShot.running());
+        rt(true); // valid tag and permission: refused only because a manual shot is running
+        assertTrue(manualShot.running());
+        assertEquals(0, tagShot.starts);
+        rb(false);
+        assertFalse(manualShot.running());
+        step();
+        assertEquals(0, tagShot.starts); // RT is still held, but there was no fresh press
+    }
+
+    @Test
+    void anRtPressWithoutATagDoesNotCancelARunningManualShot() {
+        rb(true);
         hasTarget = false;
         rt(true);
         assertTrue(manualShot.running());
         assertEquals(0, tagShot.starts);
+    }
+
+    @Test
+    void aTagShotDoesNoWorkOnTheCycleThatDetectsTagLoss() {
+        rt(true);
+        assertTrue(tagShot.running());
+        hasTarget = false;
+        step();
+        assertFalse(tagShot.running());
+        assertFalse(controls.isAimActive());
+    }
+
+    @Test
+    void drivetrainAimFollowsTheRunningShotNotTheRawButtons() {
+        assertFalse(controls.isAimActive());
+        rb(true);
+        lt(true); // LT during a manual shot: no aim
+        assertFalse(controls.isAimActive());
+        rt(true); // refused RT: no aim
+        assertFalse(controls.isAimActive());
+        rb(false);
+        rt(false);
+        step();
+        assertTrue(controls.isAimActive()); // LT still held, no shot: aim resumes
+        rt(true);
+        assertTrue(controls.isAimActive()); // tag shot running
+        hasTarget = false;
+        step();
+        assertFalse(controls.isAimActive()); // tag lost: no steering toward a fallback
     }
 
     @Test

@@ -43,4 +43,17 @@ class DemoLedPatternTest {
         assertEquals(LOW_BATTERY, resolve(true, true, true, true, true, true));
         assertEquals(LOW_BATTERY, resolve(true, false, false, true, false, false));
     }
+
+    @Test
+    void armedWithTagAndGatingOffIsStillUngatedTag() {
+        assertEquals(UNGATED_TAG, resolve(false, false, false, false, true, true));
+    }
+
+    @Test
+    void lowBatteryAndManualShotStillWinWithGatingOff() {
+        assertEquals(LOW_BATTERY, resolve(true, true, true, false, true, true));
+        assertEquals(LOW_BATTERY, resolve(true, false, false, false, false, false));
+        assertEquals(MANUAL_SHOT, resolve(false, true, true, false, false, true));
+        assertEquals(MANUAL_SHOT, resolve(false, true, false, false, true, false));
+    }
 }

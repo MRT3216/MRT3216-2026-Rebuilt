@@ -372,7 +372,7 @@ public class RobotContainer {
         tagShot.onTrue(
                 Commands.runOnce(
                         () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
-        new Trigger(() -> DemoMode.canShoot() && tagTarget.hasTarget() && !tagTarget.seenWithin(2.0))
+        new Trigger(() -> DemoMode.isShooterArmed() && tagTarget.hasTarget() && !tagTarget.seenWithin(2.0))
                 .and(RobotModeTriggers.teleop())
                 .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 

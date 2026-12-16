@@ -85,7 +85,12 @@ public class RumbleFeedback extends SubsystemBase {
 
     @Override
     public void periodic() {
-        if (DriverStation.isDisabled()) {
+        tick(DriverStation.isDisabled());
+    }
+
+    /** One loop: a disabled robot drops any cue; otherwise the pattern advances. */
+    void tick(boolean disabled) {
+        if (disabled) {
             if (priority != null) cancel();
             return;
         }

@@ -35,8 +35,12 @@ public class DemoShotControls {
      * @param toggleArmed arm/disarm action
      * @param tagShot builds the tag shot command (used once)
      * @param tagAim builds the aim-only command (used once)
-     * @param manualAllowed extra condition for the manual shot (for example presets commissioned and
-     *     valid), checked before it is scheduled so a refused press never takes the requirements
+     * @param manualStart called once per RB press, only after every other condition passed: it
+     *     validates the preset and takes its snapshot in one step, and returns false to refuse the
+     *     press (so nothing is scheduled and no other command is interrupted)
+     * @param manualLive live interlock for a running manual shot (for example the commissioning
+     *     switch); when it turns false the shot ends. It must not look at the current preset
+     *     selection, which may change during the shot.
      * @param manualShot builds the manual shot command (used once; takes its own preset snapshot)
      */
     public DemoShotControls(
@@ -50,7 +54,8 @@ public class DemoShotControls {
             Runnable toggleArmed,
             Command tagShot,
             Command tagAim,
-            BooleanSupplier manualAllowed,
+            BooleanSupplier manualStart,
+            BooleanSupplier manualLive,
             Command manualShot) {
         Trigger notSafeStop = b.negate();
 
@@ -92,7 +97,7 @@ public class DemoShotControls {
                                 manualShotRunning
                                         && (!rb.getAsBoolean()
                                                 || !allowed.getAsBoolean()
-                                                || !manualAllowed.getAsBoolean()))
+                                                || !manualLive.getAsBoolean()))
                 .onTrue(Commands.runOnce(manualShotRun::cancel));
 
         // One shot at a time: a press is refused while the other shot is running.
@@ -108,7 +113,7 @@ public class DemoShotControls {
         rb.onTrue(
                 Commands.runOnce(
                         () -> {
-                            if (allowed.getAsBoolean() && manualAllowed.getAsBoolean() && !tagShotRunning) {
+                            if (allowed.getAsBoolean() && !tagShotRunning && manualStart.getAsBoolean()) {
                                 manualShotRun.schedule();
                             }
                         }));

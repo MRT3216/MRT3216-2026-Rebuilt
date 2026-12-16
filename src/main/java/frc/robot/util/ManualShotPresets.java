@@ -109,6 +109,17 @@ public final class ManualShotPresets {
         return canRun(preset) ? preset.rpm() : 0.0;
     }
 
+    /** Values of one preset, read once so a shot never mixes values of two presets. */
+    public record Snapshot(Preset preset, double turretDeg, double hoodDeg, double rpm) {
+        /** Validates and reads the given preset in one step; null if it may not run. */
+        public static Snapshot take(Preset preset) {
+            if (!canRun(preset)) {
+                return null;
+            }
+            return new Snapshot(preset, preset.turretDeg(), preset.hoodDeg(), preset.rpm());
+        }
+    }
+
     private static Preset selected = Preset.SHORT;
 
     public static Preset selected() {

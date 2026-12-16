@@ -111,4 +111,28 @@ class ManualShotPresetsTest {
             ManualShotPresets.setCommissionedForTest(null);
         }
     }
+
+    @Test
+    void commissioningIsOffByDefault() {
+        ManualShotPresets.setCommissionedForTest(null);
+        assertFalse(ManualShotPresets.isCommissioned());
+        for (Preset p : Preset.values()) {
+            assertEquals(null, ManualShotPresets.Snapshot.take(p));
+        }
+    }
+
+    @Test
+    void snapshotReadsTheGivenPresetNotTheSelectedOne() {
+        try {
+            ManualShotPresets.setCommissionedForTest(true);
+            ManualShotPresets.select(Preset.SHORT);
+            var snap = ManualShotPresets.Snapshot.take(Preset.FAR);
+            assertEquals(Preset.FAR, snap.preset());
+            assertEquals(Preset.FAR.rpm(), snap.rpm());
+            assertEquals(Preset.FAR.hoodDeg(), snap.hoodDeg());
+            assertEquals(Preset.FAR.turretDeg(), snap.turretDeg());
+        } finally {
+            ManualShotPresets.setCommissionedForTest(null);
+        }
+    }
 }

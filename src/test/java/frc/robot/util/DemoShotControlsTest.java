@@ -40,6 +40,8 @@ class DemoShotControlsTest {
     private boolean canShoot;
     private boolean hasTarget;
     private boolean manualAllowed;
+    private boolean manualLive;
+    private int manualStartCalls;
     private int armToggles;
     private Fake tagShot;
     private Fake tagAim;
@@ -70,6 +72,8 @@ class DemoShotControlsTest {
         canShoot = true;
         hasTarget = true;
         manualAllowed = true;
+        manualLive = true;
+        manualStartCalls = 0;
         armToggles = 0;
         // All three shot commands share one subsystem, like the real shooter commands do.
         Subsystem shooter = new SubsystemBase() {};
@@ -88,7 +92,11 @@ class DemoShotControlsTest {
                         () -> armToggles++,
                         tagShot.command,
                         tagAim.command,
-                        () -> manualAllowed,
+                        () -> {
+                            manualStartCalls++;
+                            return manualAllowed;
+                        },
+                        () -> manualLive,
                         manualShot.command);
         step();
     }
@@ -373,7 +381,7 @@ class DemoShotControlsTest {
         sim.setRightBumperButton(true);
         step();
         assertTrue(manualShot.running());
-        manualAllowed = false;
+        manualLive = false;
         step();
         assertFalse(manualShot.running());
         sim.setRightBumperButton(false);
@@ -396,6 +404,53 @@ class DemoShotControlsTest {
         sim.setRightBumperButton(true);
         step();
         assertEquals(1, manualShot.starts);
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void presetIsValidatedAndSnapshotOncePerAcceptedPress() {
+        sim.setRightBumperButton(true);
+        step();
+        step();
+        step();
+        assertEquals(1, manualStartCalls);
+        assertEquals(1, manualShot.starts);
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void refusedPressesDoNotTakeASnapshot() {
+        canShoot = false;
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(0, manualStartCalls);
+        sim.setRightBumperButton(false);
+        step();
+        canShoot = true;
+        sim.setRightTriggerAxis(1.0);
+        step();
+        assertTrue(tagShot.running());
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(0, manualStartCalls);
+        sim.setRightBumperButton(false);
+        sim.setRightTriggerAxis(0.0);
+        step();
+    }
+
+    @Test
+    void changingThePresetDuringAShotDoesNotEndIt() {
+        sim.setRightBumperButton(true);
+        step();
+        assertTrue(manualShot.running());
+        // The selected preset becomes unusable; the snapshot check is not repeated while running.
+        manualAllowed = false;
+        step();
+        step();
+        assertTrue(manualShot.running());
+        assertEquals(1, manualStartCalls);
         sim.setRightBumperButton(false);
         step();
     }

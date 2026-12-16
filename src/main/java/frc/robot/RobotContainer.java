@@ -407,24 +407,27 @@ public class RobotContainer {
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),
-                        // RB does nothing at all (no scheduling, no mechanism motion) while the presets
-                        // are uncommissioned or the selected preset has a bad value; switching the
-                        // commissioning off during a shot ends it.
-                        () -> ManualShotPresets.canRun(ManualShotPresets.selected()),
+                        // RB press: validate and snapshot the selected preset in one step. A refused
+                        // press (uncommissioned, bad value) schedules nothing and moves nothing.
+                        () -> {
+                            var taken = ManualShotPresets.Snapshot.take(ManualShotPresets.selected());
+                            if (taken == null) {
+                                return false;
+                            }
+                            shot[0] = taken.turretDeg();
+                            shot[1] = taken.hoodDeg();
+                            shot[2] = taken.rpm();
+                            Logger.recordOutput("Demo/ManualShot/Preset", taken.preset().name());
+                            return true;
+                        },
+                        // Live interlock while the shot runs: only the commissioning switch.
+                        ManualShotPresets::isCommissioned,
                         shooterSystem
                                 .manualShot(
                                         () -> Degrees.of(shot[0]),
                                         () -> Degrees.of(shot[1]),
                                         () -> RPM.of(shot[2]),
-                                        0.5)
-                                .beforeStarting(
-                                        () -> {
-                                            var preset = ManualShotPresets.selected();
-                                            shot[0] = preset.turretDeg();
-                                            shot[1] = preset.hoodDeg();
-                                            shot[2] = ManualShotPresets.effectiveRpm(preset);
-                                            Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
-                                        }));
+                                        0.5));
         // LEDs and rumble follow the commands that are actually running.
         Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);

@@ -234,6 +234,7 @@ class DemoShotControlsTest {
         assertFalse(tagAim.running());
         assertTrue(tagShot.running());
         rt(false);
+        step(); // triggers are polled before commands end, so aim resumes one loop later
         assertTrue(tagAim.running()); // LT still held: aim resumes
     }
 
@@ -296,6 +297,7 @@ class DemoShotControlsTest {
         assertEquals(0, tagAim.starts);
         rb(false);
         assertFalse(manualShot.running());
+        step();
         assertTrue(tagAim.running()); // LT still held
     }
 

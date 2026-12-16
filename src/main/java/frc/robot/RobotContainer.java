@@ -56,6 +56,7 @@ import frc.robot.systems.ShooterSystem;
 import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.DemoShotControls;
+import frc.robot.util.HoldUnlessBlocked;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.ManualShotPresets;
 import frc.robot.util.RobotMapValidator;
@@ -472,7 +473,11 @@ public class RobotContainer {
                 .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
         // Left bumper: intake (hold). Y: eject the intake and unjam the shooter (hold).
-        driverController.leftBumper().whileTrue(intakeSystem.runIntake());
+        HoldUnlessBlocked.bind(
+                driverController.leftBumper(),
+                driverController.b(),
+                intakeSystem.runIntake(),
+                null);
         // Started only by a fresh Y press while B is up, so releasing B (safe-stop) with Y still
         // held never restarts the eject or the unjam.
         final Command ejectAndUnjam =
@@ -489,10 +494,11 @@ public class RobotContainer {
         driverController.y().onFalse(Commands.runOnce(ejectAndUnjam::cancel));
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
-        driverController
-                .a()
-                .whileTrue(intakeSystem.runAgitate())
-                .onFalse(intakeSystem.runDeploy());
+        HoldUnlessBlocked.bind(
+                driverController.a(),
+                driverController.b(),
+                intakeSystem.runAgitate(),
+                intakeSystem.runDeploy());
 
         // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
         // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.

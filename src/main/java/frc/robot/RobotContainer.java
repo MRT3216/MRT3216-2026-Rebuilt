@@ -347,14 +347,15 @@ public class RobotContainer {
     private void configureRealButtonBindings() {
         // B (safe-stop) wins: while it is held, no other shooter command may start.
         Trigger notSafeStop = driverController.b().negate();
-        Trigger shooterArmed = new Trigger(DemoMode::canShoot).and(notSafeStop);
 
         // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
         driverController.back().and(notSafeStop).onTrue(Commands.runOnce(DemoMode::toggleArmed));
 
         // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
         // sighting, so it never shoots blind. The drive default also turns toward the same target.
-        Trigger tagShot = driverController.rightTrigger().and(shooterArmed).and(tagTarget::hasTarget);
+        // True only while the tag-shot command is actually running (LEDs and rumble follow it).
+        final boolean[] tagShotRunning = new boolean[1];
+        Trigger tagShot = new Trigger(() -> tagShotRunning[0]);
         Trigger tagShotHeld = driverController.rightTrigger();
         // Armed and not in safe-stop is checked once when the shot would start (RT down with a tag in
         // view) and ends the shot when it stops being true. Arming or releasing B while RT is already
@@ -374,7 +375,9 @@ public class RobotContainer {
                                                 3,
                                                 ShootingLookupTable.Mode.HUB,
                                                 () -> currentShootMode)
-                                        .until(() -> !tagShotAllowed.getAsBoolean()),
+                                        .until(() -> !tagShotAllowed.getAsBoolean())
+                                        .beforeStarting(() -> tagShotRunning[0] = true)
+                                        .finallyDo(() -> tagShotRunning[0] = false),
                                 Commands.none(),
                                 tagShotAllowed));
 
@@ -396,7 +399,8 @@ public class RobotContainer {
 
         // Right bumper: manual crowd shot with the preset picked on the D-pad (needs armed). The
         // feeder waits for 0.5 s of holding and for the flywheel to reach speed.
-        Trigger manualShot = driverController.rightBumper().and(shooterArmed);
+        final boolean[] manualShotRunning = new boolean[1];
+        Trigger manualShot = new Trigger(() -> manualShotRunning[0]);
         // Armed and not in safe-stop is checked once when RB goes down, so arming or releasing B
         // while RB is already held never starts a shot; it also ends the shot when it stops being
         // true. The preset is read once at the same moment, so D-pad or dashboard edits during a shot
@@ -421,8 +425,10 @@ public class RobotContainer {
                                                     shot[2] = preset.rpm();
                                                     Logger.recordOutput(
                                                             "Demo/ManualShot/Preset", preset.name());
+                                                    manualShotRunning[0] = true;
                                                 })
-                                        .until(() -> !shotAllowed.getAsBoolean()),
+                                        .until(() -> !shotAllowed.getAsBoolean())
+                                        .finallyDo(() -> manualShotRunning[0] = false),
                                 Commands.none(),
                                 shotAllowed));
 

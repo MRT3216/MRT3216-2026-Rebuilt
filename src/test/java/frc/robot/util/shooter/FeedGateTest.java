@@ -77,6 +77,25 @@ class FeedGateTest {
     }
 
     @Test
+    void aStalledLoopRestartsTheHold() {
+        // Ready on one loop, then a 100 ms stall: the stall must not count as held-ready time.
+        assertFalse(tick());
+        now += 0.1 - kDt; // next sample arrives 100 ms after the first
+        assertFalse(tick(), "stall alone does not complete the hold");
+        // From the stalled sample, a full continuous hold is needed again (5 more loops).
+        assertEquals(5, loopsToFeed(20));
+    }
+
+    @Test
+    void aGapJustInsideTheLimitKeepsTheHold() {
+        assertFalse(tick());
+        now += FeedGate.kMaxSampleGapSeconds - kDt; // 50 ms gap: still continuous
+        assertFalse(tick());
+        // Held since the first sample: 0.05 s done, 0.1 s reached after 3 more 20 ms loops.
+        assertEquals(3, loopsToFeed(20));
+    }
+
+    @Test
     void eachMechanismBlocksTheStartOnItsOwn() {
         turret = 32.5;
         assertEquals(-1, loopsToFeed(20), "turret");

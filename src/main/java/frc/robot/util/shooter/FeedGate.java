@@ -59,6 +59,13 @@ public final class FeedGate {
     private final Tolerances tolerances;
     private boolean feeding = false;
     private double readySince = Double.NaN;
+    private double lastSampleSeconds = Double.NaN;
+
+    /**
+     * Longest gap between samples (2.5 nominal 20 ms loops) that still counts as a continuous
+     * hold. A longer gap means a stalled or skipped loop, so the hold starts again.
+     */
+    public static final double kMaxSampleGapSeconds = 0.05;
 
     public FeedGate(Tolerances tolerances) {
         this.tolerances = tolerances;
@@ -96,6 +103,9 @@ public final class FeedGate {
         double turretErr = angleErrorDeg(s.turretMeasuredDeg(), s.turretAimDeg());
         double hoodErr = s.hoodMeasuredDeg() - s.hoodTargetDeg();
         double flywheelErr = s.flywheelMeasuredRpm() - s.flywheelTargetRpm();
+        double gap = s.nowSeconds() - lastSampleSeconds;
+        boolean continuous = Double.isFinite(gap) && gap >= 0 && gap <= kMaxSampleGapSeconds + 1e-9;
+        lastSampleSeconds = s.nowSeconds();
 
         if (feeding) {
             feeding =
@@ -120,7 +130,8 @@ public final class FeedGate {
             readySince = Double.NaN;
             return false;
         }
-        if (Double.isNaN(readySince)) {
+        if (Double.isNaN(readySince) || !continuous) {
+            // First ready loop, or the loop stalled: readiness only counts from here.
             readySince = s.nowSeconds();
         }
         // Small slack so a hold of exactly N loop periods is not lost to rounding.
@@ -137,6 +148,7 @@ public final class FeedGate {
     public void reset() {
         feeding = false;
         readySince = Double.NaN;
+        lastSampleSeconds = Double.NaN;
     }
 
     private static boolean within(double error, double tolerance) {

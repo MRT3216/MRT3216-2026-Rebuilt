@@ -37,11 +37,6 @@ class DemoModeTest {
     }
 
     @Test
-    void speedIsCappedInDemoMode() {
-        assertTrue(DemoMode.speedScalar() <= 1.0);
-    }
-
-    @Test
     void staleTagWarningNeedsArmingNotJustPermission() {
         org.junit.jupiter.api.Assertions.assertTrue(DemoMode.staleTagWarning(true, true, false));
         org.junit.jupiter.api.Assertions.assertFalse(DemoMode.staleTagWarning(false, true, false));

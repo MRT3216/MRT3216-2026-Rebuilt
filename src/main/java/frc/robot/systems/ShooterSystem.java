@@ -14,10 +14,12 @@ import static frc.robot.subsystems.shooter.ShooterConstants.kFeedTurretTolerance
 import static frc.robot.subsystems.shooter.ShooterConstants.kRPMFudgeRPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRefinementConvergenceEpsilon;
 
+import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Distance;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -256,7 +258,8 @@ public class ShooterSystem {
             ShootingLookupTable.Mode tableMode) {
         var table = new ShootingLookupTable(tableMode);
         var solution =
-                makeSolutionSupplier(robotPose, fieldSpeeds, targetSupplier, refinementIterations, table);
+                makeModeAwareSolutionSupplier(
+                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
         return turret.setAngle(() -> solution.get().turretAzimuth()).withName("Aim");
     }
 
@@ -277,19 +280,11 @@ public class ShooterSystem {
             Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> fieldSpeeds, int refinementIterations) {
         var table = new ShootingLookupTable(ShootingLookupTable.Mode.PASS);
 
-        // Select the nearest pass target landing zone by robot Y position each loop.
-        // Flip BOTH targets to the current alliance first so the comparison is in the
-        // same coordinate frame as the robot pose (critical on red alliance).
-        Supplier<Translation3d> targetSupplier =
-                () -> {
-                    var left = AllianceFlipUtil.apply(FieldConstants.PassTarget.left);
-                    var right = AllianceFlipUtil.apply(FieldConstants.PassTarget.right);
-                    double robotY = robotPose.get().getY();
-                    return Math.abs(robotY - left.getY()) < Math.abs(robotY - right.getY()) ? left : right;
-                };
+        Supplier<Translation3d> targetSupplier = nearestPassTarget(robotPose);
 
         var solution =
-                makeSolutionSupplier(robotPose, fieldSpeeds, targetSupplier, refinementIterations, table);
+                makeModeAwareSolutionSupplier(
+                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
 
         var turretCmd = turret.setAngle(() -> solution.get().turretAzimuth());
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
@@ -386,10 +381,6 @@ public class ShooterSystem {
             Supplier<ShootMode> shootMode) {
         var table = new ShootingLookupTable(tableMode);
 
-        double turretMinDeg = HybridAimingConstants.kTurretMinDeg;
-        double turretMaxDeg = HybridAimingConstants.kTurretMaxDeg;
-        double turretHomeAngleDeg = HybridAimingConstants.kTurretHomeAngleDeg;
-
         var solution =
                 makeModeAwareSolutionSupplier(
                         robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, shootMode);
@@ -398,26 +389,7 @@ public class ShooterSystem {
         // window [home + min, home + max]. The drivetrain heading controller is
         // responsible for keeping the angle within this window — the clamp is a
         // safety net, not the primary control path.
-        var turretCmd =
-                turret.setAngle(
-                        () -> {
-                            if (shootMode.get() == ShootMode.FULL_STATIC) {
-                                return Degrees.of(turretHomeAngleDeg);
-                            }
-                            double rawDeg = solution.get().turretAzimuth().in(Degrees);
-                            double clampedDeg =
-                                    edu.wpi.first.math.MathUtil.clamp(
-                                            rawDeg, turretHomeAngleDeg + turretMinDeg, turretHomeAngleDeg + turretMaxDeg);
-
-                            Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
-                            Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
-                            Logger.recordOutput(
-                                    "HybridAiming/turretClamped",
-                                    rawDeg < turretHomeAngleDeg + turretMinDeg
-                                            || rawDeg > turretHomeAngleDeg + turretMaxDeg);
-
-                            return Degrees.of(clampedDeg);
-                        });
+        var turretCmd = turret.setAngle(hybridTurretAzimuth(solution, shootMode));
 
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
         var flywheelCmd = flywheel.setVelocity(() -> applyFudge(solution));
@@ -443,33 +415,15 @@ public class ShooterSystem {
             Supplier<Pose2d> robotPose, Supplier<ChassisSpeeds> fieldSpeeds, int refinementIterations) {
         var table = new ShootingLookupTable(ShootingLookupTable.Mode.PASS);
 
-        double turretMinDeg = HybridAimingConstants.kTurretMinDeg;
-        double turretMaxDeg = HybridAimingConstants.kTurretMaxDeg;
-        double turretHomeAngleDeg = HybridAimingConstants.kTurretHomeAngleDeg;
-
-        // Select the nearest pass target landing zone by robot Y position each loop.
-        Supplier<Translation3d> targetSupplier =
-                () -> {
-                    var left = AllianceFlipUtil.apply(FieldConstants.PassTarget.left);
-                    var right = AllianceFlipUtil.apply(FieldConstants.PassTarget.right);
-                    double robotY = robotPose.get().getY();
-                    return Math.abs(robotY - left.getY()) < Math.abs(robotY - right.getY()) ? left : right;
-                };
+        Supplier<Translation3d> targetSupplier = nearestPassTarget(robotPose);
 
         var solution =
-                makeSolutionSupplier(robotPose, fieldSpeeds, targetSupplier, refinementIterations, table);
+                makeModeAwareSolutionSupplier(
+                        robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, () -> ShootMode.FULL);
 
         // Turret: clamped to asymmetric travel [home + min, home + max], same as
         // hybridAimAndShoot.
-        var turretCmd =
-                turret.setAngle(
-                        () -> {
-                            double rawDeg = solution.get().turretAzimuth().in(Degrees);
-                            double clampedDeg =
-                                    edu.wpi.first.math.MathUtil.clamp(
-                                            rawDeg, turretHomeAngleDeg + turretMinDeg, turretHomeAngleDeg + turretMaxDeg);
-                            return Degrees.of(clampedDeg);
-                        });
+        var turretCmd = turret.setAngle(hybridTurretAzimuth(solution, () -> ShootMode.FULL));
 
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
         var flywheelCmd = flywheel.setVelocity(() -> applyPassFudge(solution));
@@ -505,30 +459,10 @@ public class ShooterSystem {
             ShootingLookupTable.Mode tableMode,
             Supplier<ShootMode> shootMode) {
         var table = new ShootingLookupTable(tableMode);
-        double turretMinDeg = HybridAimingConstants.kTurretMinDeg;
-        double turretMaxDeg = HybridAimingConstants.kTurretMaxDeg;
-        double turretHomeAngleDeg = HybridAimingConstants.kTurretHomeAngleDeg;
         var solution =
                 makeModeAwareSolutionSupplier(
                         robotPose, fieldSpeeds, targetSupplier, refinementIterations, table, shootMode);
-        var turretCmd =
-                turret.setAngle(
-                        () -> {
-                            if (shootMode.get() == ShootMode.FULL_STATIC) {
-                                return Degrees.of(turretHomeAngleDeg);
-                            }
-                            double rawDeg = solution.get().turretAzimuth().in(Degrees);
-                            double clampedDeg =
-                                    edu.wpi.first.math.MathUtil.clamp(
-                                            rawDeg, turretHomeAngleDeg + turretMinDeg, turretHomeAngleDeg + turretMaxDeg);
-                            Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
-                            Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
-                            Logger.recordOutput(
-                                    "HybridAiming/turretClamped",
-                                    rawDeg < turretHomeAngleDeg + turretMinDeg
-                                            || rawDeg > turretHomeAngleDeg + turretMaxDeg);
-                            return Degrees.of(clampedDeg);
-                        });
+        var turretCmd = turret.setAngle(hybridTurretAzimuth(solution, shootMode));
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
         var telemetryCmd = makeTelemetryCmd(robotPose, solution, shootMode);
         return Commands.parallel(turretCmd.alongWith(hoodCmd), telemetryCmd).withName("HybridAim");
@@ -576,36 +510,6 @@ public class ShooterSystem {
         };
     }
 
-    private Supplier<HybridTurretUtil.ShotSolution> makeSolutionSupplier(
-            Supplier<Pose2d> robotPose,
-            Supplier<ChassisSpeeds> fieldSpeeds,
-            Supplier<Translation3d> targetSupplier,
-            int refinementIterations,
-            ShootingLookupTable table) {
-        // Memoize the solution: compute once per FPGA timestamp, then return the
-        // cached value for every subsequent call in the same loop cycle. This avoids
-        // re-running the iterative solver for every parallel command (turret, hood,
-        // flywheel, feed, telemetry) that reads the solution each tick.
-        final HybridTurretUtil.ShotSolution[] cache = new HybridTurretUtil.ShotSolution[1];
-        final double[] cacheTimestamp = {-1};
-
-        return () -> {
-            double now = Timer.getFPGATimestamp();
-            if (cache[0] == null || now != cacheTimestamp[0]) {
-                cache[0] =
-                        HybridTurretUtil.computeMovingShot(
-                                robotPose.get(),
-                                fieldSpeeds.get(),
-                                targetSupplier.get(),
-                                refinementIterations,
-                                kRefinementConvergenceEpsilon,
-                                table);
-                cacheTimestamp[0] = now;
-            }
-            return cache[0];
-        };
-    }
-
     private Command makeFeedSequence(Supplier<HybridTurretUtil.ShotSolution> solutionSupplier) {
         // clearKicker() runs ONCE on trigger pull so the kicker is ready
         // before the shift window opens. After the clear finishes, we loop:
@@ -639,6 +543,43 @@ public class ShooterSystem {
                                         spindexer.feedShooter().alongWith(kicker.feedShooter()).onlyWhile(canFeed::get))
                                 .repeatedly())
                 .withName("FeedSequence");
+    }
+
+    /**
+     * Turret azimuth for the hybrid commands: the solver's azimuth clamped to the travel window
+     * [home + min, home + max]. The drivetrain heading controller is responsible for keeping the
+     * angle inside this window; the clamp is a safety net. FULL_STATIC locks the turret at home.
+     */
+    private static Supplier<Angle> hybridTurretAzimuth(
+            Supplier<HybridTurretUtil.ShotSolution> solution, Supplier<ShootMode> shootMode) {
+        double homeDeg = HybridAimingConstants.kTurretHomeAngleDeg;
+        double minDeg = homeDeg + HybridAimingConstants.kTurretMinDeg;
+        double maxDeg = homeDeg + HybridAimingConstants.kTurretMaxDeg;
+        return () -> {
+            if (shootMode.get() == ShootMode.FULL_STATIC) {
+                return Degrees.of(homeDeg);
+            }
+            double rawDeg = solution.get().turretAzimuth().in(Degrees);
+            double clampedDeg = MathUtil.clamp(rawDeg, minDeg, maxDeg);
+            Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
+            Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
+            Logger.recordOutput("HybridAiming/turretClamped", rawDeg != clampedDeg);
+            return Degrees.of(clampedDeg);
+        };
+    }
+
+    /**
+     * Nearest pass landing zone (left or right side of our alliance) by robot Y, each loop. Both
+     * targets are flipped to the current alliance first so the comparison is in the robot pose's
+     * frame (critical on red alliance).
+     */
+    private static Supplier<Translation3d> nearestPassTarget(Supplier<Pose2d> robotPose) {
+        return () -> {
+            var left = AllianceFlipUtil.apply(FieldConstants.PassTarget.left);
+            var right = AllianceFlipUtil.apply(FieldConstants.PassTarget.right);
+            double robotY = robotPose.get().getY();
+            return Math.abs(robotY - left.getY()) < Math.abs(robotY - right.getY()) ? left : right;
+        };
     }
 
     private Command makeFeedSequenceUngated() {

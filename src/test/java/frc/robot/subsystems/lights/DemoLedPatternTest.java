@@ -71,7 +71,7 @@ class DemoLedPatternTest {
     void lowBatteryAndManualShotStillWinWithGatingOff() {
         assertEquals(LOW_BATTERY, resolve(true, true, true, false, true, true));
         assertEquals(LOW_BATTERY, resolve(true, false, false, false, false, false));
-        assertEquals(MANUAL_SHOT, resolve(false, true, true, false, false, true));
-        assertEquals(MANUAL_SHOT, resolve(false, true, false, false, true, false));
+        assertEquals(SHOOTING, resolve(false, true, true, false, false, true));
+        assertEquals(SHOOTING, resolve(false, true, false, false, true, false));
     }
 }

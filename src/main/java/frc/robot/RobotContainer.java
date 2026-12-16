@@ -56,6 +56,7 @@ import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.RobotMapValidator;
+import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
@@ -96,6 +97,10 @@ public class RobotContainer {
     // Controller
     private final CommandXboxController driverController = new CommandXboxController(0);
     private final CommandXboxController operatorController = new CommandXboxController(1);
+
+    // The one owner of driver rumble (priorities keep cues from cutting each other off).
+    private final RumbleFeedback rumble =
+            new RumbleFeedback(v -> driverController.setRumble(RumbleType.kBothRumble, v));
 
     /**
      * Current shoot mode — toggled by the Y button during teleop. Starts at {@link ShootMode#FULL}
@@ -237,15 +242,6 @@ public class RobotContainer {
 
     // endregion
 
-    /** Rumble the driver controller for the given time (needs no subsystem). */
-    private Command rumbleDriver(double seconds) {
-        return Commands.runEnd(
-                        () -> driverController.setRumble(RumbleType.kBothRumble, 1.0),
-                        () -> driverController.setRumble(RumbleType.kBothRumble, 0.0))
-                .withTimeout(seconds)
-                .ignoringDisable(true);
-    }
-
     /** Fallback shot target when no demo tag has been seen: the alliance hub. */
     private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
@@ -341,7 +337,7 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
      * shoot (needs armed and a recent tag sighting), RB = fixed-speed shot (armed only, no tag
-     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = defence LEDs.
+     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = speed mode.
      */
     private void configureRealButtonBindings() {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot);
@@ -374,19 +370,27 @@ public class RobotContainer {
                                                 <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
                                 manualShot.getAsBoolean(),
                                 tagShot.getAsBoolean(),
-                                DemoMode.canShoot(),
+                                DemoMode.isEnabled(),
+                                DemoMode.isShooterArmed(),
                                 tagTarget.seenWithin(0.5)));
 
         // Rumble: short buzz when the tag is first seen, double buzz when aiming starts, long buzz
         // when armed and the held tag has not been seen for 2 s (the target point is going stale).
         new Trigger(() -> tagTarget.seenWithin(0.5))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(rumbleDriver(0.2));
+                .onTrue(
+                        Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
         tagShot.onTrue(
-                Commands.sequence(rumbleDriver(0.15), Commands.waitSeconds(0.1), rumbleDriver(0.15)));
-        new Trigger(() -> DemoMode.canShoot() && tagTarget.hasTarget() && !tagTarget.seenWithin(2.0))
+                Commands.runOnce(
+                        () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
+        new Trigger(
+                        () ->
+                                DemoMode.staleTagWarning(
+                                        DemoMode.isShooterArmed(),
+                                        tagTarget.hasTarget(),
+                                        tagTarget.seenWithin(2.0)))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(rumbleDriver(0.8));
+                .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
         driverController.leftTrigger().whileTrue(intakeSystem.runIntake());
         driverController.leftBumper().whileTrue(intakeSystem.runEject());
@@ -400,11 +404,25 @@ public class RobotContainer {
         // B: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
 
-        // X: defence mode (red/blue strobe LEDs while held).
+        // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
+        // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.
+        // With Demo/Enabled off, X keeps its old job: the defence LEDs while held.
+        // Bound to the physical button's press, with demo mode checked at that moment, so turning
+        // Demo/Enabled on while X is already held never changes the speed mode.
         driverController
                 .x()
-                .onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
+                .onTrue(
+                        Commands.runOnce(
+                                () -> {
+                                    if (DemoMode.isEnabled()) {
+                                        DemoMode.cycleSpeedMode();
+                                    }
+                                }));
+        // The defence LEDs follow X held while demo mode is off, so toggling demo mode during a hold
+        // starts or stops the strobe at once and never leaves it stuck.
+        Trigger defenceButton = driverController.x().and(() -> !DemoMode.isEnabled());
+        defenceButton.onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true));
+        defenceButton.onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —

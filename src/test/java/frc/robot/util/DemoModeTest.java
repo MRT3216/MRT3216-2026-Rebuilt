@@ -42,5 +42,11 @@ class DemoModeTest {
         org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(true, false));
         org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(false, true));
         org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(false, false));
+
+    void staleTagWarningNeedsArmingNotJustPermission() {
+        org.junit.jupiter.api.Assertions.assertTrue(DemoMode.staleTagWarning(true, true, false));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.staleTagWarning(false, true, false));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.staleTagWarning(true, false, false));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.staleTagWarning(true, true, true));
     }
 }

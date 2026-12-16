@@ -357,9 +357,7 @@ public class RobotContainer {
                                 RobotController.getBatteryVoltage() > 0.0
                                         && RobotController.getBatteryVoltage()
                                                 <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
-                                false, // fault / safe-stop: not wired yet
                                 manualShot.getAsBoolean(),
-                                false, // tag locked and shooter ready: not wired yet
                                 tagShot.getAsBoolean(),
                                 DemoMode.isEnabled(),
                                 DemoMode.isShooterArmed(),

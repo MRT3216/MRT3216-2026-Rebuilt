@@ -53,4 +53,12 @@ class DemoLedPatternTest {
         assertEquals(LOW_BATTERY, resolve(true, true, true, true, true, true, true, true));
         assertEquals(LOW_BATTERY, resolve(true, false, false, false, false, true, false, false));
     }
+
+    @Test
+    void sixInputFormMatchesEightWithNoFaultOrLock() {
+        assertEquals(SHOOTING, resolve(false, true, true, true, true, true));
+        assertEquals(AIMING, resolve(false, false, true, true, true, true));
+        assertEquals(LOW_BATTERY, resolve(true, true, true, true, true, true));
+        assertEquals(ARMED_TAG, resolve(false, false, false, true, true, true));
+    }
 }

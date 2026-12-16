@@ -35,6 +35,20 @@ public enum DemoLedPattern {
     }
 
     /**
+     * Six-input form for callers that do not have a fault or tag-locked signal yet (both false).
+     * Keeps the robot wiring in RobotContainer unchanged.
+     */
+    public static DemoLedPattern resolve(
+            boolean lowBattery,
+            boolean manualShot,
+            boolean aiming,
+            boolean demoGateOn,
+            boolean armed,
+            boolean tagSeen) {
+        return resolve(lowBattery, false, manualShot, false, aiming, demoGateOn, armed, tagSeen);
+    }
+
+    /**
      * @param demoGateOn demo mode is on, so shooting needs the shooter armed
      * @param armed the shooter is armed
      */

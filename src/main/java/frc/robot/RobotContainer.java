@@ -424,7 +424,7 @@ public class RobotContainer {
                                             shot[1] = preset.hoodDeg();
                                             shot[2] = ManualShotPresets.effectiveRpm(preset);
                                             Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
-                                        })));
+                                        }));
         // LEDs and rumble follow the commands that are actually running.
         Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);

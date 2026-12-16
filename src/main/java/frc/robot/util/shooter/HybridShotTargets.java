@@ -71,7 +71,9 @@ public record HybridShotTargets(
         if (!Double.isFinite(aimDeg)) {
             return MathUtil.clamp(0.0, minDeg, maxDeg);
         }
-        for (double candidate : new double[] {aimDeg, aimDeg + 360.0, aimDeg - 360.0}) {
+        double a = aimDeg % 360.0; // same normalization as FeedGate.reachable, so multi-turn
+        // inputs (e.g. +830 = +110) resolve to the same in-window angle the gate accepts
+        for (double candidate : new double[] {a, a + 360.0, a - 360.0}) {
             if (candidate >= minDeg && candidate <= maxDeg) {
                 return candidate;
             }

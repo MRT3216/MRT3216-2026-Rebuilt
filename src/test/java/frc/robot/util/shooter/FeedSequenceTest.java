@@ -464,5 +464,10 @@ class FeedSequenceTest {
         // Reachable directions keep their in-window form.
         assertEquals(110.0, HybridShotTargets.inWindowDeg(-250.0, -90.0, 155.0), 1e-9);
         assertEquals(30.0, HybridShotTargets.inWindowDeg(30.0, -90.0, 155.0), 1e-9);
+        // Multi-turn reachable inputs agree with FeedGate.reachable.
+        assertEquals(110.0, HybridShotTargets.inWindowDeg(830.0, -90.0, 155.0), 1e-9);
+        assertEquals(110.0, HybridShotTargets.inWindowDeg(-610.0, -90.0, 155.0), 1e-9);
+        assertTrue(FeedGate.reachable(830.0, -90.0, 155.0));
+        assertEquals(155.0, HybridShotTargets.inWindowDeg(880.0, -90.0, 155.0), 1e-9);
     }
 }

@@ -52,6 +52,7 @@ import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DutyCycleEncoder;
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Robot;
@@ -230,14 +231,15 @@ public class TurretSubsystem extends SubsystemBase {
         // Encoder 2: PWM absolute encoder on RoboRIO DIO (10T pinion).
         // Falls back to kStartingPosition if CRT is disabled or the solve fails.
         Angle startingPosition = kStartingPosition;
-        positionTrusted = !kUseCRT;
+        positionTrusted = TurretPositionTrust.trustStartingPosition(kUseCRT, false, RobotBase.isSimulation());
 
         if (kUseCRT) {
             Optional<Angle> crtResult = attemptCRTSolve();
+            positionTrusted =
+                    TurretPositionTrust.trustStartingPosition(true, crtResult.isPresent(), RobotBase.isSimulation());
             if (crtResult.isPresent()) {
                 startingPosition = crtResult.get();
-                positionTrusted = true;
-            } else {
+            } else if (!RobotBase.isSimulation()) {
                 DriverStation.reportWarning(
                         "[Turret CRT] Solve failed (status="
                                 + crtStatus

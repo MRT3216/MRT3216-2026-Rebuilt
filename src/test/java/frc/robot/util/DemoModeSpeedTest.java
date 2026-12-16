@@ -255,6 +255,10 @@ class DemoModeSpeedTest {
                 DemoMode.limitSpeedUp(new Translation2d(0.30, 0.0), new Translation2d(0.0, 0.20), 0.04);
         // base is the old velocity scaled to 0.20 (0.20, 0), then moved at most 0.04 toward target
         assertTrue(out.minus(new Translation2d(0.20, 0.0)).getNorm() <= 0.04 + 1e-9);
+        // and it makes progress toward the requested sideways velocity
+        assertTrue(out.getY() > 0.0);
+        assertTrue(out.minus(new Translation2d(0.0, 0.20)).getNorm()
+                < new Translation2d(0.20, 0.0).minus(new Translation2d(0.0, 0.20)).getNorm());
     }
 
     @Test

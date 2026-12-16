@@ -133,8 +133,10 @@ public final class DemoMode {
      */
     public static ShapedDrive shapeDrive(
             Translation2d previous, Translation2d linear, double omega, double maxAngularSpeed) {
+        // One battery sample feeds both the log and the limit that is applied.
+        double scalar = speedScalar();
         Logger.recordOutput("Demo/SpeedMode", speedMode().name());
-        Logger.recordOutput("Demo/SpeedScalar", speedScalar());
+        Logger.recordOutput("Demo/SpeedScalar", scalar);
         return shapeDrive(
                 previous,
                 linear,
@@ -142,7 +144,7 @@ public final class DemoMode {
                 maxAngularSpeed,
                 isEnabled(),
                 accelPerSec() * Constants.loopPeriodSecs,
-                speedScalar());
+                scalar);
     }
 
     /** Pure version of {@link #shapeDrive(Translation2d, Translation2d, double, double)}. */

@@ -39,6 +39,7 @@ class DemoShotControlsTest {
     private XboxControllerSim sim;
     private boolean canShoot;
     private boolean hasTarget;
+    private boolean manualAllowed;
     private int armToggles;
     private Fake tagShot;
     private Fake tagAim;
@@ -68,6 +69,7 @@ class DemoShotControlsTest {
         var pad = new CommandXboxController(PORT);
         canShoot = true;
         hasTarget = true;
+        manualAllowed = true;
         armToggles = 0;
         // All three shot commands share one subsystem, like the real shooter commands do.
         Subsystem shooter = new SubsystemBase() {};
@@ -86,6 +88,7 @@ class DemoShotControlsTest {
                         () -> armToggles++,
                         tagShot.command,
                         tagAim.command,
+                        () -> manualAllowed,
                         manualShot.command);
         step();
     }
@@ -349,5 +352,51 @@ class DemoShotControlsTest {
         rb(true);
         assertTrue(tagShot.running());
         assertEquals(0, manualShot.starts);
+    }
+
+    @Test
+    void refusedManualShotNeverInterruptsRunningAim() {
+        lt(true);
+        assertTrue(tagAim.running());
+        manualAllowed = false;
+        sim.setRightBumperButton(true);
+        step();
+        assertFalse(manualShot.running());
+        assertEquals(0, manualShot.starts);
+        assertTrue(tagAim.running());
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void manualShotEndsWhenItStopsBeingAllowed() {
+        sim.setRightBumperButton(true);
+        step();
+        assertTrue(manualShot.running());
+        manualAllowed = false;
+        step();
+        assertFalse(manualShot.running());
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void enablingManualShotWhileRbIsHeldDoesNotStartIt() {
+        manualAllowed = false;
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(0, manualShot.starts);
+        manualAllowed = true;
+        step();
+        step();
+        assertEquals(0, manualShot.starts);
+        // A fresh press starts it.
+        sim.setRightBumperButton(false);
+        step();
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(1, manualShot.starts);
+        sim.setRightBumperButton(false);
+        step();
     }
 }

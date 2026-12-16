@@ -35,6 +35,8 @@ public class DemoShotControls {
      * @param toggleArmed arm/disarm action
      * @param tagShot builds the tag shot command (used once)
      * @param tagAim builds the aim-only command (used once)
+     * @param manualAllowed extra condition for the manual shot (for example presets commissioned and
+     *     valid), checked before it is scheduled so a refused press never takes the requirements
      * @param manualShot builds the manual shot command (used once; takes its own preset snapshot)
      */
     public DemoShotControls(
@@ -48,6 +50,7 @@ public class DemoShotControls {
             Runnable toggleArmed,
             Command tagShot,
             Command tagAim,
+            BooleanSupplier manualAllowed,
             Command manualShot) {
         Trigger notSafeStop = b.negate();
 
@@ -87,7 +90,9 @@ public class DemoShotControls {
         new Trigger(
                         () ->
                                 manualShotRunning
-                                        && (!rb.getAsBoolean() || !allowed.getAsBoolean()))
+                                        && (!rb.getAsBoolean()
+                                                || !allowed.getAsBoolean()
+                                                || !manualAllowed.getAsBoolean()))
                 .onTrue(Commands.runOnce(manualShotRun::cancel));
 
         // One shot at a time: a press is refused while the other shot is running.
@@ -103,7 +108,7 @@ public class DemoShotControls {
         rb.onTrue(
                 Commands.runOnce(
                         () -> {
-                            if (allowed.getAsBoolean() && !tagShotRunning) {
+                            if (allowed.getAsBoolean() && manualAllowed.getAsBoolean() && !tagShotRunning) {
                                 manualShotRun.schedule();
                             }
                         }));

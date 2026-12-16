@@ -54,12 +54,12 @@ import frc.robot.systems.IntakeSystem;
 import frc.robot.systems.ShooterSystem;
 import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
+import frc.robot.util.DemoShotControls;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.ManualShotPresets;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
-import java.util.function.BooleanSupplier;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
@@ -345,93 +345,52 @@ public class RobotContainer {
      * speed mode.
      */
     private void configureRealButtonBindings() {
-        // B (safe-stop) wins: while it is held, no other shooter command may start.
-        Trigger notSafeStop = driverController.b().negate();
-
-        // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
-        driverController.back().and(notSafeStop).onTrue(Commands.runOnce(DemoMode::toggleArmed));
-
-        // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
-        // sighting, so it never shoots blind. The drive default also turns toward the same target.
-        // True only while the tag-shot command is actually running (LEDs and rumble follow it).
-        final boolean[] tagShotRunning = new boolean[1];
-        Trigger tagShot = new Trigger(() -> tagShotRunning[0]);
-        Trigger tagShotHeld = driverController.rightTrigger();
-        // Arming, safe-stop and the tag are checked once, at the RT press. A tag appearing or
-        // re-appearing, Back arming, or B releasing while RT is already held never starts a shot; the
-        // shot ends if arming or B stops allowing it.
-        BooleanSupplier tagShotAllowed =
-                () -> DemoMode.canShoot() && !driverController.b().getAsBoolean();
-        BooleanSupplier tagShotMayStart =
-                () -> DemoMode.shotMayStart(tagShotAllowed.getAsBoolean(), tagTarget.hasTarget());
-        driverController
-                .rightTrigger()
-                .whileTrue(
-                        Commands.either(
-                                shooterSystem
-                                        .hybridAimAndShoot(
-                                                () -> drive.getPose(),
-                                                () -> drive.getChassisSpeeds(),
-                                                () -> tagTarget.getTarget().orElse(hubTarget()),
-                                                3,
-                                                ShootingLookupTable.Mode.HUB,
-                                                () -> currentShootMode)
-                                        .until(() -> !tagShotAllowed.getAsBoolean())
-                                        .beforeStarting(() -> tagShotRunning[0] = true)
-                                        .finallyDo(() -> tagShotRunning[0] = false),
-                                Commands.none(),
-                                tagShotMayStart));
-
-        // Left trigger: aim at the tag without shooting (turret and drivetrain turn to it).
-        // RT has priority: LT only aims while RT is up, and re-starts when RT is released.
-        driverController
-                .leftTrigger()
-                .and(tagShotHeld.negate())
-                .and(notSafeStop)
-                .and(tagTarget::hasTarget)
-                .whileTrue(
+        // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
+        // they can be tested without hardware.
+        // The preset is read once when the manual shot starts, so D-pad or dashboard edits during a
+        // shot do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
+        final double[] shot = new double[3];
+        DemoShotControls shotControls =
+                new DemoShotControls(
+                        driverController.back(),
+                        driverController.b(),
+                        driverController.rightTrigger(),
+                        driverController.leftTrigger(),
+                        driverController.rightBumper(),
+                        DemoMode::canShoot,
+                        tagTarget::hasTarget,
+                        DemoMode::toggleArmed,
+                        shooterSystem.hybridAimAndShoot(
+                                () -> drive.getPose(),
+                                () -> drive.getChassisSpeeds(),
+                                () -> tagTarget.getTarget().orElse(hubTarget()),
+                                3,
+                                ShootingLookupTable.Mode.HUB,
+                                () -> currentShootMode),
                         shooterSystem.hybridAim(
                                 () -> drive.getPose(),
                                 () -> drive.getChassisSpeeds(),
                                 () -> tagTarget.getTarget().orElse(hubTarget()),
                                 3,
                                 ShootingLookupTable.Mode.HUB,
-                                () -> currentShootMode));
-
-        // Right bumper: manual crowd shot with the preset picked on the D-pad (needs armed). The
-        // feeder waits for 0.5 s of holding and for the flywheel to reach speed.
-        final boolean[] manualShotRunning = new boolean[1];
-        Trigger manualShot = new Trigger(() -> manualShotRunning[0]);
-        // Armed and not in safe-stop is checked once when RB goes down, so arming or releasing B
-        // while RB is already held never starts a shot; it also ends the shot when it stops being
-        // true. The preset is read once at the same moment, so D-pad or dashboard edits during a shot
-        // do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
-        final double[] shot = new double[3];
-        BooleanSupplier shotAllowed = () -> DemoMode.canShoot() && !driverController.b().getAsBoolean();
-        driverController
-                .rightBumper()
-                .whileTrue(
-                        Commands.either(
-                                shooterSystem
-                                        .manualShot(
-                                                () -> Degrees.of(shot[0]),
-                                                () -> Degrees.of(shot[1]),
-                                                () -> RPM.of(shot[2]),
-                                                0.5)
-                                        .beforeStarting(
-                                                () -> {
-                                                    var preset = ManualShotPresets.selected();
-                                                    shot[0] = preset.turretDeg();
-                                                    shot[1] = preset.hoodDeg();
-                                                    shot[2] = preset.rpm();
-                                                    Logger.recordOutput(
-                                                            "Demo/ManualShot/Preset", preset.name());
-                                                    manualShotRunning[0] = true;
-                                                })
-                                        .until(() -> !shotAllowed.getAsBoolean())
-                                        .finallyDo(() -> manualShotRunning[0] = false),
-                                Commands.none(),
-                                shotAllowed));
+                                () -> currentShootMode),
+                        shooterSystem
+                                .manualShot(
+                                        () -> Degrees.of(shot[0]),
+                                        () -> Degrees.of(shot[1]),
+                                        () -> RPM.of(shot[2]),
+                                        0.5)
+                                .beforeStarting(
+                                        () -> {
+                                            var preset = ManualShotPresets.selected();
+                                            shot[0] = preset.turretDeg();
+                                            shot[1] = preset.hoodDeg();
+                                            shot[2] = preset.rpm();
+                                            Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
+                                        }));
+        // LEDs and rumble follow the commands that are actually running.
+        Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
+        Trigger manualShot = new Trigger(shotControls::isManualShotRunning);
 
         // D-pad: pick the manual preset. Down = SHORT, Right = MEDIUM, Up = FAR.
         driverController
@@ -485,7 +444,7 @@ public class RobotContainer {
         driverController.leftBumper().whileTrue(intakeSystem.dutyCycleIntake());
         driverController
                 .y()
-                .and(notSafeStop)
+                .and(driverController.b().negate())
                 .whileTrue(intakeSystem.dutyCycleEject().alongWith(shooterSystem.clearShooterSystem()));
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.

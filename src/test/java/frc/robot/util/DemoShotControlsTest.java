@@ -1,0 +1,227 @@
+package frc.robot.util;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import edu.wpi.first.hal.HAL;
+import edu.wpi.first.wpilibj.simulation.DriverStationSim;
+import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
+import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Drives the shot-button rules with a simulated controller and fake shot commands. */
+class DemoShotControlsTest {
+    private static final int PORT = 3;
+
+    private static class Fake {
+        int starts = 0;
+        int ends = 0;
+        final Command command =
+                Commands.startEnd(() -> starts++, () -> ends++).withName("fake");
+
+        boolean running() {
+            return starts > ends;
+        }
+    }
+
+    private XboxControllerSim sim;
+    private boolean canShoot;
+    private boolean hasTarget;
+    private int armToggles;
+    private Fake tagShot;
+    private Fake tagAim;
+    private Fake manualShot;
+    private DemoShotControls controls;
+
+    @BeforeEach
+    void setUp() {
+        assertTrue(HAL.initialize(500, 0));
+        DriverStationSim.setDsAttached(true);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        CommandScheduler.getInstance().cancelAll();
+        CommandScheduler.getInstance().getDefaultButtonLoop().clear();
+
+        sim = new XboxControllerSim(PORT);
+        var pad = new CommandXboxController(PORT);
+        canShoot = true;
+        hasTarget = true;
+        armToggles = 0;
+        tagShot = new Fake();
+        tagAim = new Fake();
+        manualShot = new Fake();
+        controls =
+                new DemoShotControls(
+                        pad.back(),
+                        pad.b(),
+                        pad.rightTrigger(),
+                        pad.leftTrigger(),
+                        pad.rightBumper(),
+                        () -> canShoot,
+                        () -> hasTarget,
+                        () -> armToggles++,
+                        tagShot.command,
+                        tagAim.command,
+                        manualShot.command);
+        step();
+    }
+
+    @AfterEach
+    void tearDown() {
+        CommandScheduler.getInstance().cancelAll();
+        CommandScheduler.getInstance().getDefaultButtonLoop().clear();
+        DriverStationSim.setEnabled(false);
+        DriverStationSim.notifyNewData();
+    }
+
+    private void step() {
+        DriverStationSim.notifyNewData();
+        CommandScheduler.getInstance().run();
+    }
+
+    private void rt(boolean down) {
+        sim.setRightTriggerAxis(down ? 1.0 : 0.0);
+        step();
+    }
+
+    private void lt(boolean down) {
+        sim.setLeftTriggerAxis(down ? 1.0 : 0.0);
+        step();
+    }
+
+    private void rb(boolean down) {
+        sim.setRightBumperButton(down);
+        step();
+    }
+
+    private void b(boolean down) {
+        sim.setBButton(down);
+        step();
+    }
+
+    private void back(boolean down) {
+        sim.setBackButton(down);
+        step();
+    }
+
+    @Test
+    void rtPressWithPermissionAndTagStartsTheTagShotAndReleaseStopsIt() {
+        rt(true);
+        assertTrue(tagShot.running());
+        assertTrue(controls.isTagShotRunning());
+        rt(false);
+        assertFalse(tagShot.running());
+        assertFalse(controls.isTagShotRunning());
+    }
+
+    @Test
+    void rtPressWithoutATagDoesNotShootAndATagAppearingLaterDoesNotStartIt() {
+        hasTarget = false;
+        rt(true);
+        assertEquals(0, tagShot.starts);
+        hasTarget = true;
+        step();
+        assertEquals(0, tagShot.starts);
+    }
+
+    @Test
+    void rtPressWhileDisarmedDoesNotShootAndArmingLaterDoesNotStartIt() {
+        canShoot = false;
+        rt(true);
+        assertEquals(0, tagShot.starts);
+        canShoot = true;
+        step();
+        assertEquals(0, tagShot.starts);
+    }
+
+    @Test
+    void disarmingEndsARunningTagShot() {
+        rt(true);
+        assertTrue(tagShot.running());
+        canShoot = false;
+        step();
+        assertFalse(tagShot.running());
+        assertFalse(controls.isTagShotRunning());
+    }
+
+    @Test
+    void bHeldBlocksShotsAndEndsRunningOnes() {
+        rt(true);
+        assertTrue(tagShot.running());
+        b(true);
+        assertFalse(tagShot.running());
+        // releasing B with RT still held does not restart it
+        b(false);
+        assertEquals(1, tagShot.starts);
+    }
+
+    @Test
+    void rbStartsManualShotOnPressWithoutNeedingATag() {
+        hasTarget = false;
+        rb(true);
+        assertTrue(manualShot.running());
+        assertTrue(controls.isManualShotRunning());
+        rb(false);
+        assertFalse(manualShot.running());
+        assertFalse(controls.isManualShotRunning());
+    }
+
+    @Test
+    void rbHeldWhileDisarmedStaysOffWhenArmedLater() {
+        canShoot = false;
+        rb(true);
+        assertEquals(0, manualShot.starts);
+        canShoot = true;
+        step();
+        assertEquals(0, manualShot.starts);
+    }
+
+    @Test
+    void releasingBWithRbStillHeldDoesNotStartAShot() {
+        b(true);
+        rb(true);
+        assertEquals(0, manualShot.starts);
+        b(false);
+        assertEquals(0, manualShot.starts);
+    }
+
+    @Test
+    void backCannotArmWhileBIsHeld() {
+        b(true);
+        back(true);
+        assertEquals(0, armToggles);
+        back(false);
+        b(false);
+        back(true);
+        assertEquals(1, armToggles);
+    }
+
+    @Test
+    void ltAimsOnlyWithATagAndYieldsToRt() {
+        lt(true);
+        assertTrue(tagAim.running());
+        rt(true);
+        assertFalse(tagAim.running());
+        assertTrue(tagShot.running());
+        rt(false);
+        assertTrue(tagAim.running()); // LT still held: aim resumes
+    }
+
+    @Test
+    void ltDoesNothingWithoutATagOrWhileBIsHeld() {
+        hasTarget = false;
+        lt(true);
+        assertEquals(0, tagAim.starts);
+        lt(false);
+        hasTarget = true;
+        b(true);
+        lt(true);
+        assertEquals(0, tagAim.starts);
+    }
+}

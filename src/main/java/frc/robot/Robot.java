@@ -194,6 +194,7 @@ public class Robot extends LoggedRobot {
 
         // CAN bus and power-rail health (logging and alerts only).
         canDiagnostics.periodic();
+        DemoMode.periodic();
 
         // ── HubShift telemetry ────────────────────────────────────────────────
         // Official shift — for logging/replay only.

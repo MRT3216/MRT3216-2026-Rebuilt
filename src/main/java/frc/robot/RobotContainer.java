@@ -326,7 +326,7 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
      * shoot (needs armed and a recent tag sighting), RB = fixed-speed shot (armed only, no tag
-     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = defence LEDs.
+     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = speed mode.
      */
     private void configureRealButtonBindings() {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot);
@@ -393,11 +393,25 @@ public class RobotContainer {
         // B: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
 
-        // X: defence mode (red/blue strobe LEDs while held).
+        // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
+        // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.
+        // With Demo/Enabled off, X keeps its old job: the defence LEDs while held.
+        // Bound to the physical button's press, with demo mode checked at that moment, so turning
+        // Demo/Enabled on while X is already held never changes the speed mode.
         driverController
                 .x()
-                .onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
+                .onTrue(
+                        Commands.runOnce(
+                                () -> {
+                                    if (DemoMode.isEnabled()) {
+                                        DemoMode.cycleSpeedMode();
+                                    }
+                                }));
+        // The defence LEDs follow X held while demo mode is off, so toggling demo mode during a hold
+        // starts or stops the strobe at once and never leaves it stuck.
+        Trigger defenceButton = driverController.x().and(() -> !DemoMode.isEnabled());
+        defenceButton.onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true));
+        defenceButton.onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —

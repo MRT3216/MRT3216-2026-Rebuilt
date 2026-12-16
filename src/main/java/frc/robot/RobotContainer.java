@@ -407,14 +407,11 @@ public class RobotContainer {
                                         DemoMode.cycleSpeedMode();
                                     }
                                 }));
-        driverController
-                .x()
-                .onTrue(
-                        Commands.either(
-                                Commands.none(),
-                                ledSubsystem.setDefenceModeLEDCommand(() -> true),
-                                DemoMode::isEnabled));
-        driverController.x().onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
+        // The defence LEDs follow X held while demo mode is off, so toggling demo mode during a hold
+        // starts or stops the strobe at once and never leaves it stuck.
+        Trigger defenceButton = driverController.x().and(() -> !DemoMode.isEnabled());
+        defenceButton.onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true));
+        defenceButton.onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —

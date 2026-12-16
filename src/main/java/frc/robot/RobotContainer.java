@@ -59,6 +59,7 @@ import frc.robot.util.ManualShotPresets;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
+import java.util.function.BooleanSupplier;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
@@ -273,8 +274,10 @@ public class RobotContainer {
                         () -> tagTarget.getTarget().orElse(hubTarget()).toTranslation2d(),
                         () -> drive.getPose(),
                         () ->
-                                driverController.getRightTriggerAxis() > 0.5
-                                        || driverController.getLeftTriggerAxis() > 0.5,
+                                !driverController.b().getAsBoolean()
+                                        && (driverController.getRightTriggerAxis() > 0.5
+                                                || (driverController.getLeftTriggerAxis() > 0.5
+                                                        && tagTarget.hasTarget())),
                         () ->
                                 DemoMode.speedScalar()
                                         * ((driverController.getRightTriggerAxis() > 0.5
@@ -347,7 +350,7 @@ public class RobotContainer {
         Trigger shooterArmed = new Trigger(DemoMode::canShoot).and(notSafeStop);
 
         // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
-        driverController.back().onTrue(Commands.runOnce(DemoMode::toggleArmed));
+        driverController.back().and(notSafeStop).onTrue(Commands.runOnce(DemoMode::toggleArmed));
 
         // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
         // sighting, so it never shoots blind. The drive default also turns toward the same target.
@@ -381,24 +384,34 @@ public class RobotContainer {
         // Right bumper: manual crowd shot with the preset picked on the D-pad (needs armed). The
         // feeder waits for 0.5 s of holding and for the flywheel to reach speed.
         Trigger manualShot = driverController.rightBumper().and(shooterArmed);
-        // The preset is read once when the shot starts, so D-pad or dashboard edits during a shot do
-        // not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
+        // Armed and not in safe-stop is checked once when RB goes down, so arming or releasing B
+        // while RB is already held never starts a shot; it also ends the shot when it stops being
+        // true. The preset is read once at the same moment, so D-pad or dashboard edits during a shot
+        // do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
         final double[] shot = new double[3];
-        manualShot.whileTrue(
-                shooterSystem
-                        .manualShot(
-                                () -> Degrees.of(shot[0]),
-                                () -> Degrees.of(shot[1]),
-                                () -> RPM.of(shot[2]),
-                                0.5)
-                        .beforeStarting(
-                                () -> {
-                                    var preset = ManualShotPresets.selected();
-                                    shot[0] = preset.turretDeg();
-                                    shot[1] = preset.hoodDeg();
-                                    shot[2] = preset.rpm();
-                                    Logger.recordOutput("Demo/ManualShot/Preset", preset.name());
-                                }));
+        BooleanSupplier shotAllowed = () -> DemoMode.canShoot() && !driverController.b().getAsBoolean();
+        driverController
+                .rightBumper()
+                .whileTrue(
+                        Commands.either(
+                                shooterSystem
+                                        .manualShot(
+                                                () -> Degrees.of(shot[0]),
+                                                () -> Degrees.of(shot[1]),
+                                                () -> RPM.of(shot[2]),
+                                                0.5)
+                                        .beforeStarting(
+                                                () -> {
+                                                    var preset = ManualShotPresets.selected();
+                                                    shot[0] = preset.turretDeg();
+                                                    shot[1] = preset.hoodDeg();
+                                                    shot[2] = preset.rpm();
+                                                    Logger.recordOutput(
+                                                            "Demo/ManualShot/Preset", preset.name());
+                                                })
+                                        .until(() -> !shotAllowed.getAsBoolean()),
+                                Commands.none(),
+                                shotAllowed));
 
         // D-pad: pick the manual preset. Down = SHORT, Right = MEDIUM, Up = FAR.
         driverController

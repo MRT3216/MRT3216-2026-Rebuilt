@@ -37,6 +37,7 @@ import frc.robot.util.HubShiftUtil;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.ShooterModel;
 import frc.robot.util.shooter.ShootingLookupTable;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 
@@ -89,6 +90,9 @@ public class ShooterSystem {
                 .withName("ClearKicker");
     }
 
+    /** How close (degrees) the turret and hood must be to the preset before the feeder runs. */
+    private static final double kManualAimToleranceDeg = 2.0;
+
     /**
      * Manual shot with no tag: the turret and hood go to the given angles and the flywheel to the
      * given speed (all read live, so dashboard edits apply). The feeder runs only after {@code
@@ -102,10 +106,26 @@ public class ShooterSystem {
             double feedDelaySeconds) {
         var aimCmd = turret.setAngle(turretAngle).alongWith(hood.setAngle(hoodAngle));
         var flywheelCmd = flywheel.setVelocity(flywheelSpeed);
+        // Feed only while the turret and hood are on the requested angles and the flywheel is at a
+        // positive speed; if any of them drifts or the flywheel sags after a ball, feeding pauses
+        // until all are ready again.
+        BooleanSupplier ready =
+                () ->
+                        flywheelSpeed.get().in(RPM) > 0.0
+                                && flywheel.atSpeed()
+                                && Math.abs(turret.getPosition().in(Degrees) - turretAngle.get().in(Degrees))
+                                        <= kManualAimToleranceDeg
+                                && Math.abs(hood.getPosition().in(Degrees) - hoodAngle.get().in(Degrees))
+                                        <= kManualAimToleranceDeg;
         var feedCmd =
                 Commands.waitSeconds(feedDelaySeconds)
-                        .andThen(Commands.waitUntil(flywheel::atSpeed))
-                        .andThen(spindexer.feedShooter().alongWith(kicker.feedShooter()));
+                        .andThen(
+                                Commands.repeatingSequence(
+                                        Commands.waitUntil(ready),
+                                        spindexer
+                                                .feedShooter()
+                                                .alongWith(kicker.feedShooter())
+                                                .until(() -> !ready.getAsBoolean())));
         return clearKicker()
                 .andThen(Commands.parallel(aimCmd, flywheelCmd, feedCmd))
                 .withName("ManualShot");

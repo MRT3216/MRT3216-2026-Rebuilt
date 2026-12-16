@@ -279,8 +279,7 @@ public class RobotContainer {
                         () ->
                                 shotControls != null
                                         ? shotControls.isAimActive()
-                                        : (driverController.getRightTriggerAxis() > 0.5
-                                                || driverController.getLeftTriggerAxis() > 0.5),
+                                        : driverController.getRightTriggerAxis() > 0.5,
                         () ->
                                 DemoMode.speedScalar()
                                         * ((driverController.getRightTriggerAxis() > 0.5
@@ -467,10 +466,20 @@ public class RobotContainer {
 
         // Left bumper: intake (hold). Y: eject the intake and unjam the shooter (hold).
         driverController.leftBumper().whileTrue(intakeSystem.runIntake());
+        // Started only by a fresh Y press while B is up, so releasing B (safe-stop) with Y still
+        // held never restarts the eject or the unjam.
+        final Command ejectAndUnjam =
+                intakeSystem.runEject().alongWith(shooterSystem.clearShooterSystem());
         driverController
                 .y()
-                .and(driverController.b().negate())
-                .whileTrue(intakeSystem.runEject().alongWith(shooterSystem.clearShooterSystem()));
+                .onTrue(
+                        Commands.runOnce(
+                                () -> {
+                                    if (!driverController.b().getAsBoolean()) {
+                                        ejectAndUnjam.schedule();
+                                    }
+                                }));
+        driverController.y().onFalse(Commands.runOnce(ejectAndUnjam::cancel));
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
         driverController

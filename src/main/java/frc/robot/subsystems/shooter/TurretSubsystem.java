@@ -540,15 +540,6 @@ public class TurretSubsystem extends SubsystemBase {
     }
 
     /**
-     * Returns {@code true} when the measured angle is within {@code tolerance} of the commanded
-     * setpoint (both from the logged inputs, so the check replays exactly).
-     */
-    public boolean isNearTarget(Angle tolerance) {
-        return Math.abs(turretInputs.angle.in(Degrees) - turretInputs.setpoint.in(Degrees))
-                <= tolerance.in(Degrees);
-    }
-
-    /**
      * Sets the duty cycle (percent output) for the turret.
      *
      * @param dutyCycle The output percentage (-1.0 to 1.0).

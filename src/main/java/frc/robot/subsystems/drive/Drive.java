@@ -45,6 +45,7 @@ import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.Mode;
 import frc.robot.generated.TunerConstants;
 import frc.robot.util.LocalADStarAK;
+import frc.robot.util.shooter.HybridTurretUtil;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import org.littletonrobotics.junction.AutoLogOutput;
@@ -316,7 +317,8 @@ public class Drive extends SubsystemBase {
      */
     @AutoLogOutput(key = "SwerveChassisSpeeds/MeasuredField")
     public ChassisSpeeds getFieldRelativeSpeeds() {
-        return ChassisSpeeds.fromRobotRelativeSpeeds(getChassisSpeeds(), getRotation());
+        return HybridTurretUtil.fieldRelativeSpeeds(
+                getChassisSpeeds(), getRotation());
     }
 
     /** Returns the position of each module in radians. */

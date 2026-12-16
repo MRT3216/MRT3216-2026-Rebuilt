@@ -5,6 +5,7 @@ import static edu.wpi.first.units.Units.Radians;
 import static frc.robot.subsystems.shooter.ShooterConstants.TurretConstants.kRobotToTurretTransform;
 
 import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
@@ -151,6 +152,19 @@ public final class HybridTurretUtil {
 
         return new ShotSolution(
                 clampedDist, azimuth, params.trajectoryAngle(), params.timeOfFlight(), isValid);
+    }
+
+    /**
+     * Converts measured robot-relative chassis speeds (vx = robot forward) to the field frame the
+     * solver needs. {@code Drive.getFieldRelativeSpeeds()} uses this, so a unit test covers the
+     * same conversion the robot runs.
+     *
+     * @param robotRelative chassis speeds in the robot frame
+     * @param heading robot heading on the field
+     * @return the same motion with vx/vy along the field axes
+     */
+    public static ChassisSpeeds fieldRelativeSpeeds(ChassisSpeeds robotRelative, Rotation2d heading) {
+        return ChassisSpeeds.fromRobotRelativeSpeeds(robotRelative, heading);
     }
 
     /**

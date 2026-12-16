@@ -9,8 +9,7 @@ import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kF
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kTunableFlywheelRPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kTunableHoodAngleDeg;
 import static frc.robot.subsystems.shooter.ShooterConstants.KickerConstants.kKickerClearAngularVelocity;
-import static frc.robot.subsystems.shooter.ShooterConstants.kFeedHoodTolerance;
-import static frc.robot.subsystems.shooter.ShooterConstants.kFeedTurretTolerance;
+import static frc.robot.subsystems.shooter.ShooterConstants.kFeedTolerances;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRPMFudgeRPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRefinementConvergenceEpsilon;
 
@@ -38,6 +37,7 @@ import frc.robot.subsystems.shooter.TurretSubsystem;
 import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
+import frc.robot.util.shooter.FeedGate;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.ShooterModel;
 import frc.robot.util.shooter.ShootingLookupTable;
@@ -222,18 +222,17 @@ public class ShooterSystem {
 
         // Turret: tracks computed azimuth in FULL mode, locks at 0° in
         // FULL_STATIC (the manual aim fallback).
-        var turretCmd =
-                turret.setAngle(
-                        () -> {
-                            if (shootMode.get() == ShootMode.FULL_STATIC) {
-                                return Degrees.of(0);
-                            }
-                            return solution.get().turretAzimuth();
-                        });
+        Supplier<Angle> turretTarget =
+                () ->
+                        shootMode.get() == ShootMode.FULL_STATIC
+                                ? Degrees.of(0)
+                                : solution.get().turretAzimuth();
+        Supplier<AngularVelocity> flywheelTarget = () -> applyFudge(solution);
 
+        var turretCmd = turret.setAngle(turretTarget);
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
-        var flywheelCmd = flywheel.setVelocity(() -> applyFudge(solution));
-        var feedCmd = makeFeedSequence(solution);
+        var flywheelCmd = flywheel.setVelocity(flywheelTarget);
+        var feedCmd = makeFeedSequence(solution, turretTarget, flywheelTarget);
         var telemetryCmd = makeTelemetryCmd(robotPose, solution, shootMode);
 
         return Commands.parallel(turretCmd.alongWith(hoodCmd), flywheelCmd, feedCmd, telemetryCmd)
@@ -389,11 +388,13 @@ public class ShooterSystem {
         // window [home + min, home + max]. The drivetrain heading controller is
         // responsible for keeping the angle within this window — the clamp is a
         // safety net, not the primary control path.
-        var turretCmd = turret.setAngle(hybridTurretAzimuth(solution, shootMode));
+        Supplier<Angle> turretTarget = hybridTurretAzimuth(solution, shootMode);
+        Supplier<AngularVelocity> flywheelTarget = () -> applyFudge(solution);
 
+        var turretCmd = turret.setAngle(turretTarget);
         var hoodCmd = hood.setAngle(() -> solution.get().hoodAngle());
-        var flywheelCmd = flywheel.setVelocity(() -> applyFudge(solution));
-        var feedCmd = makeFeedSequence(solution);
+        var flywheelCmd = flywheel.setVelocity(flywheelTarget);
+        var feedCmd = makeFeedSequence(solution, turretTarget, flywheelTarget);
         var telemetryCmd = makeTelemetryCmd(robotPose, solution, shootMode);
 
         return Commands.parallel(turretCmd.alongWith(hoodCmd), flywheelCmd, feedCmd, telemetryCmd)
@@ -510,37 +511,60 @@ public class ShooterSystem {
         };
     }
 
-    private Command makeFeedSequence(Supplier<HybridTurretUtil.ShotSolution> solutionSupplier) {
-        // clearKicker() runs ONCE on trigger pull so the kicker is ready
-        // before the shift window opens. After the clear finishes, we loop:
-        // wait until we may feed AND the turret, hood and flywheel have reached
-        // their targets, then feed until we may no longer feed. .repeatedly()
-        // re-enters the waitUntil -> feed loop for subsequent shifts WITHOUT
-        // re-running the clear.
-        //
-        // In demo mode the hub-shift timer is skipped: without a field system it
-        // cycles through active/inactive windows, which made demo shots pause.
-        Supplier<Boolean> canFeed =
+    /**
+     * Shift-gated feed sequence. The kicker clears ONCE on trigger pull; then each burst waits
+     * until {@link FeedGate} allows it and the turret, hood and flywheel have held inside their
+     * start tolerances of THIS shot's targets, feeds while still allowed and on aim, and repeats.
+     * Readiness is measured against the targets computed this loop (not setpoints cached by
+     * subsystem periodic), so a target change can never start a burst on the old aim.
+     *
+     * @param solutionSupplier the memoized shot solution
+     * @param turretTarget the turret angle this command is commanding (before wrapping)
+     * @param flywheelTarget the flywheel speed this command is commanding
+     */
+    private Command makeFeedSequence(
+            Supplier<HybridTurretUtil.ShotSolution> solutionSupplier,
+            Supplier<Angle> turretTarget,
+            Supplier<AngularVelocity> flywheelTarget) {
+        var gate = new FeedGate(kFeedTolerances);
+
+        Supplier<Boolean> allowed =
+                () ->
+                        FeedGate.allowed(
+                                DemoMode.isEnabled(),
+                                HubShiftUtil.getShiftedShiftInfo().active(),
+                                solutionSupplier.get().isValid());
+        Supplier<Double> turretErrDeg =
+                () ->
+                        turret.getPosition().in(Degrees)
+                                - turret.wrapAngle(turretTarget.get()).in(Degrees);
+        Supplier<Double> hoodErrDeg =
+                () -> hood.getPosition().in(Degrees) - solutionSupplier.get().hoodAngle().in(Degrees);
+        Supplier<Double> flywheelErrRpm =
+                () -> flywheel.getVelocityRPM() - flywheelTarget.get().in(RPM);
+
+        Supplier<Boolean> canStart =
                 () -> {
-                    boolean shiftOpen = DemoMode.isEnabled() || HubShiftUtil.getShiftedShiftInfo().active();
-                    return shiftOpen && solutionSupplier.get().isValid();
+                    boolean ready =
+                            gate.mechanismsReady(turretErrDeg.get(), hoodErrDeg.get(), flywheelErrRpm.get());
+                    Logger.recordOutput("Shooter/Feed/TurretErrorDeg", turretErrDeg.get());
+                    Logger.recordOutput("Shooter/Feed/HoodErrorDeg", hoodErrDeg.get());
+                    Logger.recordOutput("Shooter/Feed/FlywheelErrorRPM", flywheelErrRpm.get());
+                    Logger.recordOutput("Shooter/Feed/Ready", ready);
+                    return gate.canStart(allowed.get(), ready, Timer.getFPGATimestamp());
                 };
-        Supplier<Boolean> readyToStart =
-                () -> {
-                    boolean turretReady = turret.isNearTarget(kFeedTurretTolerance);
-                    boolean hoodReady = hood.isNearTarget(kFeedHoodTolerance);
-                    boolean flywheelReady = flywheel.atSpeed();
-                    Logger.recordOutput("Shooter/Feed/TurretReady", turretReady);
-                    Logger.recordOutput("Shooter/Feed/HoodReady", hoodReady);
-                    Logger.recordOutput("Shooter/Feed/FlywheelReady", flywheelReady);
-                    return turretReady && hoodReady && flywheelReady;
-                };
+        Supplier<Boolean> canContinue =
+                () -> gate.canContinue(allowed.get(), turretErrDeg.get(), hoodErrDeg.get());
 
         return clearKicker()
                 .andThen(
-                        Commands.waitUntil(() -> canFeed.get() && readyToStart.get())
+                        Commands.runOnce(gate::reset)
+                                .andThen(Commands.waitUntil(canStart::get))
                                 .andThen(
-                                        spindexer.feedShooter().alongWith(kicker.feedShooter()).onlyWhile(canFeed::get))
+                                        spindexer
+                                                .feedShooter()
+                                                .alongWith(kicker.feedShooter())
+                                                .onlyWhile(canContinue::get))
                                 .repeatedly())
                 .withName("FeedSequence");
     }

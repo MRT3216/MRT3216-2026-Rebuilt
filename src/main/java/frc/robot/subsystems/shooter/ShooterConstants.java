@@ -26,6 +26,7 @@ import edu.wpi.first.units.measure.MomentOfInertia;
 import edu.wpi.first.units.measure.Time;
 import frc.robot.constants.Constants;
 import frc.robot.util.LoggedTunableNumber;
+import frc.robot.util.shooter.FeedGate;
 
 /** Shooter constants (flywheel, spindexer, kicker, hood, turret). */
 public final class ShooterConstants {
@@ -56,13 +57,12 @@ public final class ShooterConstants {
     public static final Distance kRefinementConvergenceEpsilon = Meters.of(0.01);
 
     /**
-     * Feeding starts only once the turret and hood are within these of their commanded angles (and
-     * the flywheel is at speed). Checked only at the start of each feed burst, so a moving target's
-     * small tracking lag does not chop a burst once it has started.
+     * Feed gating (see {@code FeedGate}). A burst starts once the turret is within 2 deg, the hood
+     * within 1 deg and the flywheel within 30 RPM of this shot's targets for 0.1 s (5 loops), and
+     * keeps feeding while the turret stays within 6 deg and the hood within 3 deg.
      */
-    public static final Angle kFeedTurretTolerance = Degrees.of(2.0);
-
-    public static final Angle kFeedHoodTolerance = Degrees.of(1.0);
+    public static final FeedGate.Tolerances kFeedTolerances =
+            new FeedGate.Tolerances(2.0, 1.0, 30.0, 6.0, 3.0, 0.1);
 
     /**
      * Mid-match RPM fudge factor (absolute RPM offset). Added directly to the flywheel RPM computed

@@ -35,4 +35,12 @@ class DemoModeTest {
         DemoMode.onDisable();
         assertFalse(DemoMode.canShoot());
     }
+
+    @Test
+    void tagShotNeedsBothPermissionAndATagAtThePress() {
+        org.junit.jupiter.api.Assertions.assertTrue(DemoMode.shotMayStart(true, true));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(true, false));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(false, true));
+        org.junit.jupiter.api.Assertions.assertFalse(DemoMode.shotMayStart(false, false));
+    }
 }

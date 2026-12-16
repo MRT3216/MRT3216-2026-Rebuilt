@@ -357,14 +357,15 @@ public class RobotContainer {
         final boolean[] tagShotRunning = new boolean[1];
         Trigger tagShot = new Trigger(() -> tagShotRunning[0]);
         Trigger tagShotHeld = driverController.rightTrigger();
-        // Armed and not in safe-stop is checked once when the shot would start (RT down with a tag in
-        // view) and ends the shot when it stops being true. Arming or releasing B while RT is already
-        // held never starts a shot.
+        // Arming, safe-stop and the tag are checked once, at the RT press. A tag appearing or
+        // re-appearing, Back arming, or B releasing while RT is already held never starts a shot; the
+        // shot ends if arming or B stops allowing it.
         BooleanSupplier tagShotAllowed =
                 () -> DemoMode.canShoot() && !driverController.b().getAsBoolean();
+        BooleanSupplier tagShotMayStart =
+                () -> DemoMode.shotMayStart(tagShotAllowed.getAsBoolean(), tagTarget.hasTarget());
         driverController
                 .rightTrigger()
-                .and(tagTarget::hasTarget)
                 .whileTrue(
                         Commands.either(
                                 shooterSystem
@@ -379,7 +380,7 @@ public class RobotContainer {
                                         .beforeStarting(() -> tagShotRunning[0] = true)
                                         .finallyDo(() -> tagShotRunning[0] = false),
                                 Commands.none(),
-                                tagShotAllowed));
+                                tagShotMayStart));
 
         // Left trigger: aim at the tag without shooting (turret and drivetrain turn to it).
         // RT has priority: LT only aims while RT is up, and re-starts when RT is released.

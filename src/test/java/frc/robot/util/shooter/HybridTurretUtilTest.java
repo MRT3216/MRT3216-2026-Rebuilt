@@ -93,6 +93,25 @@ class HybridTurretUtilTest {
     }
 
     @Test
+    void robotRelativeStrafeAtANonzeroHeadingLeadsAlongFieldVelocity() {
+        // Heading 90 deg: robot-left (+vy) is field -X. A pure strafe must give the same shot as the
+        // equivalent field velocity (-1, 0) passed straight to the field-frame solver, so dropping
+        // the strafe component (vy) would fail this.
+        var pose = new Pose2d(4.0, 4.0, Rotation2d.fromDegrees(90));
+        var strafe = moving(pose, new ChassisSpeeds(0.0, 1.0, 0.0));
+        var expected =
+                HybridTurretUtil.computeMovingShot(
+                        pose, new ChassisSpeeds(-1.0, 0.0, 0.0), kTarget, 10, Meters.of(0.001), kHub);
+        assertEquals(
+                expected.turretAzimuth().in(Radians), strafe.turretAzimuth().in(Radians), 1e-6);
+        assertEquals(expected.leadDistance().in(Meters), strafe.leadDistance().in(Meters), 1e-6);
+        assertTrue(
+                Math.abs(strafe.turretAzimuth().in(Radians) - still(pose).turretAzimuth().in(Radians))
+                        > 0.05,
+                "strafe changes the aim");
+    }
+
+    @Test
     void spinningInPlaceLeadsForTheTurretOffset() {
         // No translation, 3 rad/s CCW at heading 0. With the production turret offset the turret
         // moves at omega x r; the lead must match a shot aimed with that velocity directly.

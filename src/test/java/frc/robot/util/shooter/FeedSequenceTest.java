@@ -5,6 +5,7 @@ import static edu.wpi.first.units.Units.Meters;
 import static edu.wpi.first.units.Units.RPM;
 import static edu.wpi.first.units.Units.Seconds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.HAL;
@@ -469,5 +470,28 @@ class FeedSequenceTest {
         assertEquals(110.0, HybridShotTargets.inWindowDeg(-610.0, -90.0, 155.0), 1e-9);
         assertTrue(FeedGate.reachable(830.0, -90.0, 155.0));
         assertEquals(155.0, HybridShotTargets.inWindowDeg(880.0, -90.0, 155.0), 1e-9);
+    }
+
+    @Test
+    void windowsNotStraddlingZeroWrapFromTheirLowerBound() {
+        assertTrue(FeedGate.reachable(-250.0, 270.0, 515.0), "-250 is 470");
+        assertEquals(470.0, FeedGate.inWindowEquivalent(-250.0, 270.0, 515.0), 1e-9);
+        assertEquals(470.0, HybridShotTargets.inWindowDeg(-250.0, 270.0, 515.0), 1e-9);
+        assertFalse(FeedGate.reachable(100.0, 270.0, 515.0));
+        assertTrue(FeedGate.reachable(-90.0, -90.0, 155.0), "lower bound itself");
+        assertTrue(FeedGate.reachable(155.0, -90.0, 155.0), "upper bound itself");
+    }
+
+    @Test
+    void modeSwitchBetweenReadsDoesNotSplitTheTwoTurretTargets() {
+        shot = shotAt(40.0);
+        ShootMode[] mode = {ShootMode.FULL};
+        var t = HybridShotTargets.of(() -> shot, () -> mode[0], 0.0, -90.0, 155.0, () -> 0.0);
+        assertEquals(40.0, t.feedAim().get().in(Degrees), 1e-9);
+        mode[0] = ShootMode.FULL_STATIC; // switches between the two reads of the same loop
+        assertEquals(40.0, t.turretCommand().get().in(Degrees), 1e-9, "same loop keeps FULL");
+        shot = shotAt(41.0); // next loop's solution
+        assertEquals(0.0, t.turretCommand().get().in(Degrees), 1e-9, "next loop sees FULL_STATIC");
+        assertEquals(0.0, t.feedAim().get().in(Degrees), 1e-9);
     }
 }

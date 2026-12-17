@@ -81,12 +81,21 @@ public final class FeedGate {
      * maxDeg}] for some representation {@code aimDeg + 360k}.
      */
     public static boolean reachable(double aimDeg, double minDeg, double maxDeg) {
-        if (!Double.isFinite(aimDeg)) return false;
-        double a = aimDeg % 360.0;
-        for (double c : new double[] {a - 360.0, a, a + 360.0}) {
-            if (c >= minDeg && c <= maxDeg) return true;
+        return !Double.isNaN(inWindowEquivalent(aimDeg, minDeg, maxDeg));
+    }
+
+    /**
+     * The representation {@code aimDeg + 360k} that lies in [{@code minDeg}, {@code maxDeg}], or NaN
+     * when there is none (or {@code aimDeg} is not finite). It is measured from the window's lower
+     * bound, so windows that do not straddle 0 (e.g. [270, 515]) wrap correctly, and a window wider
+     * than 360 degrees returns the representation nearest its lower bound.
+     */
+    public static double inWindowEquivalent(double aimDeg, double minDeg, double maxDeg) {
+        if (!Double.isFinite(aimDeg) || !Double.isFinite(minDeg) || !Double.isFinite(maxDeg)) {
+            return Double.NaN;
         }
-        return false;
+        double c = minDeg + ((aimDeg - minDeg) % 360.0 + 360.0) % 360.0;
+        return c <= maxDeg ? c : Double.NaN;
     }
 
     /** Shortest signed difference {@code measured − target} in degrees, in [−180, 180). */

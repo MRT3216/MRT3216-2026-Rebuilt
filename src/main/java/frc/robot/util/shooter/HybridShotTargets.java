@@ -35,21 +35,39 @@ public record HybridShotTargets(
             double minDeg,
             double maxDeg,
             DoubleSupplier fudgeRpm) {
+        // Both turret targets must see the same mode for one loop's shot: the mode is read once per
+        // solution (the solution supplier returns a new object each loop), so a switch between the
+        // two reads cannot let the gate accept home while the turret is told to leave it.
+        final Object[] modeOwner = new Object[1];
+        final ShootMode[] modeSnapshot = new ShootMode[1];
+        Supplier<ShootMode> modeThisLoop =
+                () -> {
+                    var current = solution.get();
+                    if (modeOwner[0] != current) {
+                        modeOwner[0] = current;
+                        modeSnapshot[0] = shootMode.get();
+                    }
+                    return modeSnapshot[0];
+                };
         Supplier<Angle> feedAim =
                 () ->
-                        shootMode.get() == ShootMode.FULL_STATIC
+                        modeThisLoop.get() == ShootMode.FULL_STATIC
                                 ? Degrees.of(homeDeg)
                                 : solution.get().turretAzimuth();
         Supplier<Angle> turretCommand =
                 () -> {
-                    if (shootMode.get() == ShootMode.FULL_STATIC) {
+                    if (modeThisLoop.get() == ShootMode.FULL_STATIC) {
                         return Degrees.of(homeDeg);
                     }
                     double rawDeg = solution.get().turretAzimuth().in(Degrees);
                     double clampedDeg = inWindowDeg(rawDeg, minDeg, maxDeg);
                     Logger.recordOutput("HybridAiming/rawTurretAzimuthDeg", rawDeg);
                     Logger.recordOutput("HybridAiming/clampedTurretAzimuthDeg", clampedDeg);
-                    Logger.recordOutput("HybridAiming/turretClamped", rawDeg != clampedDeg);
+                    // True only when the shot is outside the travel window, not when a reachable
+                    // direction was merely re-expressed (-250 -> +110).
+                    Logger.recordOutput(
+                            "HybridAiming/turretClamped",
+                            !FeedGate.reachable(rawDeg, minDeg, maxDeg));
                     return Degrees.of(clampedDeg);
                 };
         Supplier<AngularVelocity> flywheel =
@@ -71,12 +89,9 @@ public record HybridShotTargets(
         if (!Double.isFinite(aimDeg)) {
             return MathUtil.clamp(0.0, minDeg, maxDeg);
         }
-        double a = aimDeg % 360.0; // same normalization as FeedGate.reachable, so multi-turn
-        // inputs (e.g. +830 = +110) resolve to the same in-window angle the gate accepts
-        for (double candidate : new double[] {a, a + 360.0, a - 360.0}) {
-            if (candidate >= minDeg && candidate <= maxDeg) {
-                return candidate;
-            }
+        double inWindow = FeedGate.inWindowEquivalent(aimDeg, minDeg, maxDeg);
+        if (!Double.isNaN(inWindow)) {
+            return inWindow;
         }
         double toMin = Math.abs(FeedGate.angleErrorDeg(aimDeg, minDeg));
         double toMax = Math.abs(FeedGate.angleErrorDeg(aimDeg, maxDeg));

@@ -214,7 +214,9 @@ public class RobotContainer {
         vision.setTagTracker(tagTarget);
         // In demo mode the demo tag is not where the field layout puts that ID, so its pose estimates
         // would drag the robot's pose and heading. The routines and tracker need only odometry.
-        vision.setPoseFusionEnabled(() -> !DemoMode.isEnabled());
+        // Also off for the loop a running routine takes to notice demo mode was switched off.
+        vision.setPoseFusionEnabled(
+                () -> !DemoMode.isEnabled() && (demoRoutines == null || !demoRoutines.isRunning()));
 
         // Register auto commands
         NamedCommands.registerCommand("Run Intake", intakeSystem.dutyCycleIntake());
@@ -250,20 +252,6 @@ public class RobotContainer {
     // endregion
 
     /** Pick a manual preset and give a short rumble tick as confirmation. */
-    private Command cyclePreset() {
-        return Commands.runOnce(
-                () -> {
-                    ManualShotPresets.Preset p = ManualShotPresets.cycle();
-                    // One tick per step: SHORT 1, MEDIUM 2, FAR 3.
-                    int ticks = p.ordinal() + 1;
-                    double[] pattern = new double[ticks * 2 - 1];
-                    for (int i = 0; i < pattern.length; i++) {
-                        pattern[i] = 0.08;
-                    }
-                    rumble.request(RumbleFeedback.Priority.TAG_SEEN, pattern);
-                });
-    }
-
     /** Fallback shot target when no demo tag has been seen: the alliance hub. */
     private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
         return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
@@ -448,15 +436,53 @@ public class RobotContainer {
 
         // Right stick click: step the manual preset SHORT, MEDIUM, FAR, SHORT. The rumble ticks
         // once for SHORT, twice for MEDIUM, three times for FAR.
-        driverController.rightStick().onTrue(cyclePreset());
+        ManualShotPresets.bindCycle(
+                driverController.rightStick(),
+                pattern -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, pattern));
 
         // D-pad: hold-to-run demo routines off the demo tag (see DemoRoutines). Up = orbit,
-        // Down = step-back, Left = seek and volley, Right = pirouette. Each needs the shooter armed
+        // Down = step-back, Left = seek and volley, Right = pirouette. Each needs demo mode on, the shooter armed
         // and a fresh press with B up; release, B (safe-stop disarms) or the leash stops it.
         demoRoutines =
                 new DemoRoutines(
                         drive,
-                        tagTarget,
+                        new DemoRoutines.DriveBase() {
+                            @Override
+                            public Pose2d getPose() {
+                                return drive.getPose();
+                            }
+
+                            @Override
+                            public void runVelocity(edu.wpi.first.math.kinematics.ChassisSpeeds speeds) {
+                                drive.runVelocity(speeds);
+                            }
+
+                            @Override
+                            public double getMaxLinearSpeedMetersPerSec() {
+                                return drive.getMaxLinearSpeedMetersPerSec();
+                            }
+
+                            @Override
+                            public double getMaxAngularSpeedRadPerSec() {
+                                return drive.getMaxAngularSpeedRadPerSec();
+                            }
+                        },
+                        new DemoRoutines.TagSource() {
+                            @Override
+                            public boolean hasTarget() {
+                                return tagTarget.hasTarget();
+                            }
+
+                            @Override
+                            public boolean seenWithin(double seconds) {
+                                return tagTarget.seenWithin(seconds);
+                            }
+
+                            @Override
+                            public java.util.Optional<edu.wpi.first.math.geometry.Translation3d> getTarget() {
+                                return tagTarget.getTarget();
+                            }
+                        },
                         () ->
                                 shooterSystem.hybridAimAndShoot(
                                         () -> drive.getPose(),
@@ -472,10 +498,11 @@ public class RobotContainer {
                                         demoTarget,
                                         3,
                                         ShootingLookupTable.Mode.HUB,
-                                        () -> currentShootMode),
-                        DemoMode::canShoot);
+                                        () -> currentShootMode));
+        // Routines run only with demo mode on and the shooter armed (never ungated), and a press
+        // while B is held does nothing.
         java.util.function.BooleanSupplier routineBlocked =
-                () -> driverController.b().getAsBoolean() || !DemoMode.canShoot();
+                () -> driverController.b().getAsBoolean() || !demoRoutines.canStart();
         HoldUnlessBlocked.bind(
                 driverController.povUp(),
                 routineBlocked,

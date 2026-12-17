@@ -2,46 +2,73 @@ package frc.robot.commands;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj2.command.Subsystem;
+import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.constants.Constants;
-import frc.robot.subsystems.drive.Drive;
-import frc.robot.subsystems.vision.TagTargetTracker;
 import frc.robot.util.DemoMode;
 import frc.robot.util.DemoRoutineMath;
 import frc.robot.util.DemoRoutineMath.OrbitSweep;
 import frc.robot.util.DemoRoutineMath.Velocity;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 
 /**
- * Hold-to-run demo routines that work off the one demo AprilTag (see {@link TagTargetTracker}), in
- * a small space, at demo speeds. The driver picks one on the dashboard ({@code Demo/Routine}) and
- * holds the run button; releasing it, pressing B (safe-stop) or disarming stops it at once.
+ * Hold-to-run demo routines that work off the one demo AprilTag, in a small space, at demo speeds.
+ * Each D-pad arrow runs one; releasing it, pressing B (safe-stop) or disarming stops it.
  *
  * <p>Every routine starts with the same seek: spin slowly until the tag is in view, then turn the
- * front (turret home) to face the can. After that:
+ * front (turret home) to face the can. The routine body, and with it any shooting, starts only if
+ * that ends with a fresh sighting and the front within {@link #kFacingToleranceRad} of the can;
+ * otherwise the routine ends without firing. After that:
  *
  * <ul>
  *   <li><b>Seek and volley:</b> hold facing the can and fire for a few seconds.
- *   <li><b>Orbit:</b> swing back and forth on an arc around the can while the turret tracks and
- *       shoots on the move.
- *   <li><b>Step-back:</b> shoot from three distances, backing away between them, so the hood and
- *       flywheel visibly change.
- *   <li><b>Pirouette:</b> sway the chassis heading while the turret stays locked on the can and
- *       fires.
+ *   <li><b>Orbit:</b> move onto the 1.5-2.5 m band (aim only), then swing back and forth on an arc
+ *       around the can while the turret tracks and shoots on the move.
+ *   <li><b>Step-back:</b> drive to three distances (aim only) and shoot at each one only after
+ *       arriving there; a station that is not reached in time ends the routine.
+ *   <li><b>Pirouette:</b> sway the chassis heading while the turret stays locked on the can.
  * </ul>
  *
  * <p>Limits on every routine: linear speed at most {@link #kMaxLinearMps} and the demo speed mode,
- * turn rate at most {@link #kMaxOmegaRadPerSec}, a speed-up limit, and a leash: the routine ends if
- * the robot gets more than {@link #kLeashMeters} from where it started. A routine also ends when
- * the tag has not been seen for the tracker's hold time, or the shooter is disarmed.
+ * turn rate at most {@link #kMaxOmegaRadPerSec}, a speed-up limit, and a {@link #kLeashMeters}
+ * leash from where it started. Orbit and step-back refuse to start unless the robot is {@link
+ * #kMinStartDistance}-{@link #kMaxStartDistance} m from the can. A routine stops when it is
+ * disarmed, demo mode is turned off, it leaves the leash, or (once the body has started) the tag has
+ * not been seen for the tracker's hold time. Those stop checks run in a trigger, which the scheduler
+ * polls before it runs commands, so no drive or shooter output goes out on the loop that trips one.
  */
 public final class DemoRoutines {
-    /** The routines on the dashboard chooser. */
+    /** The drivetrain calls the routines need (a thin view of {@code Drive}, fakeable in tests). */
+    public interface DriveBase {
+        Pose2d getPose();
+
+        /** Robot-relative speeds. */
+        void runVelocity(ChassisSpeeds speeds);
+
+        double getMaxLinearSpeedMetersPerSec();
+
+        double getMaxAngularSpeedRadPerSec();
+    }
+
+    /** The demo tag calls the routines need (a view of {@code TagTargetTracker}). */
+    public interface TagSource {
+        boolean hasTarget();
+
+        boolean seenWithin(double seconds);
+
+        Optional<Translation3d> getTarget();
+    }
+
+    /** The four routines, one per D-pad arrow. */
     public enum Routine {
         SEEK_AND_VOLLEY("Seek and volley"),
         ORBIT("Orbit"),
@@ -62,8 +89,12 @@ public final class DemoRoutines {
     public static final double kMaxOmegaRadPerSec = 2.0;
     /** Speed-up limit, m/s per second. Slowing down is never limited. */
     public static final double kMaxAccelMps2 = 1.5;
-    /** The routine ends if the robot is farther than this from where it started. */
-    public static final double kLeashMeters = 3.0;
+    /** The routine stops if the robot center is farther than this from where it started. */
+    public static final double kLeashMeters = 2.0;
+    /** Orbit and step-back only start this close to or far from the can (bounds their travel). */
+    public static final double kMinStartDistance = 1.0;
+
+    public static final double kMaxStartDistance = 3.25;
 
     // ── Heading ─────────────────────────────────────────────────────────
     static final double kHeadingKp = 3.0;
@@ -75,8 +106,11 @@ public final class DemoRoutines {
     static final double kSeekRadPerSec = 0.6;
     /** "In view" means seen within this many seconds. */
     static final double kInViewSec = 0.25;
+    /** Lock-on before the body starts needs a sighting this fresh. */
+    static final double kLockFreshSec = 0.5;
     /** Give up the seek after one slow turn without the tag. */
     static final double kSeekTimeoutSec = 11.0;
+
     static final double kFaceTimeoutSec = 3.0;
 
     // ── Seek and volley ─────────────────────────────────────────────────
@@ -85,6 +119,8 @@ public final class DemoRoutines {
     // ── Orbit ───────────────────────────────────────────────────────────
     static final double kOrbitMinRadius = 1.5;
     static final double kOrbitMaxRadius = 2.5;
+    static final double kOrbitRadiusToleranceM = 0.15;
+    static final double kOrbitApproachTimeoutSec = 3.0;
     static final double kOrbitSpeedMps = 0.6;
     static final double kOrbitSweepRad = Math.toRadians(40.0);
     static final double kOrbitRadialKp = 1.0;
@@ -108,35 +144,86 @@ public final class DemoRoutines {
     static final double kPirouettePeriodSec = 4.0;
     static final double kPirouetteSec = 16.0;
 
-    private final Drive drive;
-    private final TagTargetTracker tag;
+    private final Subsystem driveRequirement;
+    private final DriveBase drive;
+    private final TagSource tag;
     private final Supplier<Command> shot;
     private final Supplier<Command> aim;
-    private final BooleanSupplier armed;
+    private final BooleanSupplier allowed;
+    private final DoubleSupplier speedScalar;
 
+    /** The routine command that is running, or null. */
+    private Command active = null;
+    /** True once the running routine has locked on and started its body. */
+    private boolean bodyStarted = false;
+    /** Set by a failed lock-on, approach or station; the stop trigger then ends the routine. */
+    private String abortReason = null;
     /** Last commanded linear velocity, for the speed-up limit. */
     private Translation2d lastLinear = Translation2d.kZero;
     /** Where the running routine started, for the leash. */
     private Translation2d start = Translation2d.kZero;
 
     /**
-     * @param drive the drivetrain (each routine requires it)
+     * @param driveRequirement the drivetrain subsystem (each routine requires it)
+     * @param drive the drivetrain calls
      * @param tag the demo tag tracker
      * @param shot makes a fresh aim-and-shoot command at the demo tag on each call
      * @param aim makes a fresh aim-only command at the demo tag on each call
-     * @param armed true while the shooter may fire (Back armed, or demo gating off)
+     * @param allowed true while a routine may run: demo mode on and the shooter armed
+     * @param speedScalar the demo speed mode's fraction of full speed (for example 0.3 or 0.5)
      */
     public DemoRoutines(
-            Drive drive,
-            TagTargetTracker tag,
+            Subsystem driveRequirement,
+            DriveBase drive,
+            TagSource tag,
             Supplier<Command> shot,
             Supplier<Command> aim,
-            BooleanSupplier armed) {
+            BooleanSupplier allowed,
+            DoubleSupplier speedScalar) {
+        this.driveRequirement = driveRequirement;
         this.drive = drive;
         this.tag = tag;
         this.shot = shot;
         this.aim = aim;
-        this.armed = armed;
+        this.allowed = allowed;
+        this.speedScalar = speedScalar;
+        // Stop checks are polled with the buttons, before commands run, so the loop that trips one
+        // sends no drive or shooter output. Cancelling the routine also ends its shot command.
+        new Trigger(() -> active != null && shouldStop())
+                .onTrue(
+                        Commands.runOnce(
+                                () -> {
+                                    if (active != null) {
+                                        active.cancel();
+                                    }
+                                }));
+    }
+
+    /** Production wiring: demo mode on and armed, and the live demo speed mode. */
+    public DemoRoutines(
+            Subsystem driveRequirement,
+            DriveBase drive,
+            TagSource tag,
+            Supplier<Command> shot,
+            Supplier<Command> aim) {
+        this(
+                driveRequirement,
+                drive,
+                tag,
+                shot,
+                aim,
+                () -> DemoMode.isEnabled() && DemoMode.isShooterArmed(),
+                DemoMode::speedScalar);
+    }
+
+    /** True while a routine is running (vision pose fusion stays off then). */
+    public boolean isRunning() {
+        return active != null;
+    }
+
+    /** May a routine start now? (The button also needs B up.) */
+    public boolean canStart() {
+        return allowed.getAsBoolean();
     }
 
     /** Build a fresh command for one routine. */
@@ -148,33 +235,60 @@ public final class DemoRoutines {
                     case STEP_BACK -> stepBack();
                     case PIROUETTE -> pirouette();
                 };
-        return Commands.runOnce(
-                        () -> {
-                            start = drive.getPose().getTranslation();
-                            lastLinear = Translation2d.kZero;
-                            Logger.recordOutput("Demo/Routine/Running", routine.label);
-                        })
-                .andThen(seekAndFace())
-                .andThen(body.until(() -> !tag.hasTarget()))
-                .until(this::mustStop)
-                .finallyDo(
-                        () -> {
-                            drive.stop();
-                            Logger.recordOutput("Demo/Routine/Running", "none");
-                        })
-                .withName("DemoRoutine_" + routine.name());
+        boolean needsStartWindow = routine == Routine.ORBIT || routine == Routine.STEP_BACK;
+        Command[] self = new Command[1];
+        self[0] =
+                Commands.runOnce(
+                                () -> {
+                                    active = self[0];
+                                    bodyStarted = false;
+                                    abortReason = null;
+                                    start = drive.getPose().getTranslation();
+                                    lastLinear = Translation2d.kZero;
+                                    Logger.recordOutput("Demo/Routine/Running", routine.label);
+                                    Logger.recordOutput("Demo/Routine/AbortReason", "");
+                                })
+                        .andThen(seekAndFace())
+                        .andThen(
+                                Commands.either(
+                                        Commands.runOnce(() -> bodyStarted = true).andThen(body),
+                                        abort("no lock-on (tag not fresh or not facing the can)"),
+                                        () -> lockedOn() && (!needsStartWindow || inStartWindow())))
+                        // Backup for the stop trigger.
+                        .until(this::shouldStop)
+                        .finallyDo(
+                                () -> {
+                                    drive.runVelocity(new ChassisSpeeds());
+                                    lastLinear = Translation2d.kZero;
+                                    active = null;
+                                    bodyStarted = false;
+                                    Logger.recordOutput("Demo/Routine/Running", "none");
+                                })
+                        .withName("DemoRoutine_" + routine.name());
+        return self[0];
     }
 
-    /** Ends any routine: disarmed (B disarms too) or off the leash. */
-    private boolean mustStop() {
+    /** Any reason the running routine must stop now. */
+    boolean shouldStop() {
+        if (abortReason != null) return true;
+        if (!allowed.getAsBoolean()) return true;
         Translation2d p = drive.getPose().getTranslation();
-        boolean leashed =
-                DemoRoutineMath.withinLeash(p.getX(), p.getY(), start.getX(), start.getY(), kLeashMeters);
-        Logger.recordOutput("Demo/Routine/WithinLeash", leashed);
-        return !armed.getAsBoolean() || !leashed;
+        if (!DemoRoutineMath.withinLeash(p.getX(), p.getY(), start.getX(), start.getY(), kLeashMeters)) {
+            return true;
+        }
+        return bodyStarted && !tag.hasTarget();
     }
 
     // ── Pieces ──────────────────────────────────────────────────────────
+
+    private Command abort(String reason) {
+        return Commands.runOnce(
+                () -> {
+                    abortReason = reason;
+                    Logger.recordOutput("Demo/Routine/AbortReason", reason);
+                    drive.runVelocity(new ChassisSpeeds());
+                });
+    }
 
     /** Spin until the tag is in view, then turn the front to face the can. */
     private Command seekAndFace() {
@@ -186,38 +300,82 @@ public final class DemoRoutines {
                                                         0.0,
                                                         0.0,
                                                         DemoRoutineMath.seekOmega(inView(), kSeekRadPerSec))),
-                                drive)
+                                driveRequirement)
                         .until(() -> inView() && tag.hasTarget())
                         .withTimeout(kSeekTimeoutSec);
         Command face =
-                Commands.run(() -> output(new Velocity(0.0, 0.0, faceOmega())), drive)
+                Commands.run(() -> output(new Velocity(0.0, 0.0, faceOmega())), driveRequirement)
                         .until(() -> Math.abs(faceError()) <= kFacingToleranceRad)
                         .withTimeout(kFaceTimeoutSec);
-        // A seek that timed out without the tag leaves hasTarget false, which ends the body at once.
-        return seek.andThen(face).withName("DemoSeek");
+        return seek.andThen(face);
+    }
+
+    /** Locked on: a fresh sighting and the front facing the can. */
+    boolean lockedOn() {
+        return tag.hasTarget()
+                && tag.seenWithin(kLockFreshSec)
+                && Math.abs(faceError()) <= kFacingToleranceRad;
+    }
+
+    private boolean inStartWindow() {
+        double d = distanceToCan();
+        return d >= kMinStartDistance && d <= kMaxStartDistance;
     }
 
     /** Hold position facing the can. */
     private Command holdFacing() {
-        return Commands.run(() -> output(new Velocity(0.0, 0.0, faceOmega())), drive);
+        return Commands.run(() -> output(new Velocity(0.0, 0.0, faceOmega())), driveRequirement);
     }
 
     private Command volley() {
         return Commands.deadline(Commands.waitSeconds(kVolleySec), holdFacing(), shot.get());
     }
 
+    /** Drive along the line to the can until {@code distance} away (or timeout), facing it. */
+    private Command driveToDistance(DoubleSupplier distance, double timeoutSec) {
+        return Commands.run(
+                        () -> {
+                            Translation2d r = drive.getPose().getTranslation();
+                            Translation2d t = target();
+                            Velocity v =
+                                    DemoRoutineMath.radialVelocity(
+                                            r.getX(),
+                                            r.getY(),
+                                            t.getX(),
+                                            t.getY(),
+                                            distance.getAsDouble(),
+                                            kStationKp,
+                                            kStationMaxMps);
+                            output(new Velocity(v.vx(), v.vy(), faceOmega()));
+                        },
+                        driveRequirement)
+                .until(() -> atDistance(distance.getAsDouble(), kStationToleranceM))
+                .withTimeout(timeoutSec);
+    }
+
+    private boolean atDistance(double distance, double tolerance) {
+        Translation2d r = drive.getPose().getTranslation();
+        Translation2d t = target();
+        return DemoRoutineMath.atDistance(r.getX(), r.getY(), t.getX(), t.getY(), distance, tolerance);
+    }
+
     private Command orbit() {
         OrbitSweep[] sweep = new OrbitSweep[1];
         double[] radius = new double[1];
-        Command move =
+        Command setUp =
+                Commands.runOnce(
+                        () ->
+                                radius[0] =
+                                        Math.max(kOrbitMinRadius, Math.min(kOrbitMaxRadius, distanceToCan())));
+        // Onto the band first, aiming only; the arc and the shot start only once there.
+        Command approach =
+                Commands.deadline(
+                        driveToDistance(() -> radius[0], kOrbitApproachTimeoutSec), aim.get());
+        Command arc =
                 Commands.runOnce(
                                 () -> {
                                     Translation2d r = drive.getPose().getTranslation();
                                     Translation2d t = target();
-                                    radius[0] =
-                                            Math.max(
-                                                    kOrbitMinRadius,
-                                                    Math.min(kOrbitMaxRadius, r.getDistance(t)));
                                     sweep[0] =
                                             new OrbitSweep(
                                                     DemoRoutineMath.angleTargetToRobot(
@@ -247,46 +405,31 @@ public final class DemoRoutines {
                                                             kOrbitMaxRadialMps);
                                             output(new Velocity(v.vx(), v.vy(), faceOmega()));
                                         }));
-        move.addRequirements(drive);
-        return Commands.parallel(move, shot.get()).withTimeout(kOrbitTimeoutSec).withName("DemoOrbit");
+        arc.addRequirements(driveRequirement);
+        Command orbitAndShoot = Commands.parallel(arc, shot.get()).withTimeout(kOrbitTimeoutSec);
+        return setUp.andThen(approach)
+                .andThen(
+                        Commands.either(
+                                orbitAndShoot,
+                                abort("orbit: did not reach the radius band"),
+                                () -> atDistance(radius[0], kOrbitRadiusToleranceM)));
     }
 
     private Command stepBack() {
         Command seq = Commands.none();
         for (double d : kStepBackStations) {
-            Command driveTo =
-                    Commands.run(
-                                    () -> {
-                                        Translation2d r = drive.getPose().getTranslation();
-                                        Translation2d t = target();
-                                        Velocity v =
-                                                DemoRoutineMath.radialVelocity(
-                                                        r.getX(),
-                                                        r.getY(),
-                                                        t.getX(),
-                                                        t.getY(),
-                                                        d,
-                                                        kStationKp,
-                                                        kStationMaxMps);
-                                        output(new Velocity(v.vx(), v.vy(), faceOmega()));
-                                    },
-                                    drive)
-                            .until(
-                                    () -> {
-                                        Translation2d r = drive.getPose().getTranslation();
-                                        Translation2d t = target();
-                                        return DemoRoutineMath.atDistance(
-                                                r.getX(), r.getY(), t.getX(), t.getY(), d, kStationToleranceM);
-                                    })
-                            .withTimeout(kStationDriveTimeoutSec);
             Command station =
-                    Commands.deadline(driveTo, aim.get())
+                    Commands.deadline(driveToDistance(() -> d, kStationDriveTimeoutSec), aim.get())
                             .andThen(
-                                    Commands.deadline(
-                                            Commands.waitSeconds(kStationShotSec), holdFacing(), shot.get()));
-            seq = seq.andThen(station);
+                                    Commands.either(
+                                            Commands.deadline(
+                                                    Commands.waitSeconds(kStationShotSec), holdFacing(), shot.get()),
+                                            abort("step-back: did not reach " + d + " m"),
+                                            () -> atDistance(d, kStationToleranceM)));
+            // A station after an abort starts nothing.
+            seq = seq.andThen(Commands.either(station, Commands.none(), () -> abortReason == null));
         }
-        return seq.withName("DemoStepBack");
+        return seq;
     }
 
     private Command pirouette() {
@@ -317,9 +460,8 @@ public final class DemoRoutines {
                                                             DemoRoutineMath.turnToward(
                                                                     err, kHeadingKp, kMaxOmegaRadPerSec)));
                                         }));
-        sway.addRequirements(drive);
-        return Commands.deadline(Commands.waitSeconds(kPirouetteSec), sway, shot.get())
-                .withName("DemoPirouette");
+        sway.addRequirements(driveRequirement);
+        return Commands.deadline(Commands.waitSeconds(kPirouetteSec), sway, shot.get());
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
@@ -335,21 +477,35 @@ public final class DemoRoutines {
                 .orElse(drive.getPose().getTranslation());
     }
 
+    private double distanceToCan() {
+        return drive.getPose().getTranslation().getDistance(target());
+    }
+
     private double faceError() {
         Pose2d pose = drive.getPose();
         Translation2d t = target();
-        if (t.getDistance(pose.getTranslation()) < 1e-6) return 0.0;
+        // No target point: never counts as facing.
+        if (t.getDistance(pose.getTranslation()) < 1e-6) return Math.PI;
         return DemoRoutineMath.faceTargetError(
                 pose.getRotation().getRadians(), pose.getX(), pose.getY(), t.getX(), t.getY());
     }
 
     private double faceOmega() {
+        Pose2d pose = drive.getPose();
+        if (target().getDistance(pose.getTranslation()) < 1e-6) return 0.0;
         return DemoRoutineMath.turnToward(faceError(), kHeadingKp, kMaxOmegaRadPerSec);
     }
 
     /** Apply every limit and send the field-relative request to the drive. */
     private void output(Velocity request) {
-        double scalar = DemoMode.speedScalar();
+        if (shouldStop()) {
+            // Belt and braces: the stop trigger normally cancels the routine before this runs.
+            lastLinear = Translation2d.kZero;
+            drive.runVelocity(new ChassisSpeeds());
+            return;
+        }
+        double scalar = speedScalar.getAsDouble();
+        if (!Double.isFinite(scalar) || scalar < 0.0) scalar = 0.0;
         double maxLinear = Math.min(kMaxLinearMps, scalar * drive.getMaxLinearSpeedMetersPerSec());
         double maxOmega = Math.min(kMaxOmegaRadPerSec, scalar * drive.getMaxAngularSpeedRadPerSec());
         Velocity v = DemoRoutineMath.capped(request, maxLinear, maxOmega);
@@ -359,9 +515,10 @@ public final class DemoRoutines {
                         new Translation2d(v.vx(), v.vy()),
                         kMaxAccelMps2 * Constants.loopPeriodSecs);
         lastLinear = linear;
-        Logger.recordOutput("Demo/Routine/Command", new double[] {linear.getX(), linear.getY(), v.omega()});
+        Logger.recordOutput(
+                "Demo/Routine/Command", new double[] {linear.getX(), linear.getY(), v.omega()});
         drive.runVelocity(
                 ChassisSpeeds.fromFieldRelativeSpeeds(
-                        linear.getX(), linear.getY(), v.omega(), drive.getRotation()));
+                        linear.getX(), linear.getY(), v.omega(), drive.getPose().getRotation()));
     }
 }

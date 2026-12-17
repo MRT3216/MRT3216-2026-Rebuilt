@@ -16,7 +16,7 @@ Daniel (Dec 13). Rohpa is matching it.
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a fresh RT press with a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
 | **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed (when `Demo/Enabled` is on). **Does nothing (0 RPM, no feeding) until the dashboard switch `Demo/ManualShotCommissioned` is turned on** after the presets are tuned; a preset with a NaN value also stays at 0 RPM. B always wins over every other shooter button. |
 | **Right stick click** | Manual preset: steps SHORT, MEDIUM, FAR, SHORT | Rumble ticks once for SHORT, twice for MEDIUM, three times for FAR. SHORT is selected after every disable. The selection is logged (`Demo/Preset/Selected`); it is not shown on the LEDs yet. Hard maximums in code (3600 RPM, 14 degree hood). Values are placeholders to tune on the robot. Anubis only for now. |
-| **D-pad** (hold) | Demo routines off the demo tag: Up = orbit, Down = step-back, Left = seek and volley, Right = pirouette | Anubis only. Needs armed (when `Demo/Enabled` is on) and a fresh press with B up. Release, B or disarming stops it at once. See "Demo routines" below. |
+| **D-pad** (hold) | Demo routines off the demo tag: Up = orbit, Down = step-back, Left = seek and volley, Right = pirouette | Anubis only. Needs `Demo/Enabled` on, the shooter armed, and a fresh press with B up. Release, B or disarming stops it at once. See "Demo routines" below. |
 | **LB** (hold) | Intake (new for Anubis; was LT) | |
 | **Y** | Eject / unjam (new for Anubis; was LB and B) | |
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |
@@ -25,24 +25,36 @@ Daniel (Dec 13). Rohpa is matching it.
 ## Demo routines (Anubis)
 
 Hold a D-pad arrow to run one. Each starts by spinning slowly until the demo tag is in view, then turns
-the front (turret home) to face the can. Everything is relative to the tag, so no field is needed.
+the front (turret home) to face the can. Nothing fires unless that ends with a fresh sighting and the
+front within 6 degrees of the can; otherwise the routine just ends. Everything is relative to the tag,
+so no field is needed.
 
 - **Left: seek and volley.** Faces the can and fires for 5 s.
-- **Up: orbit.** Swings back and forth on an arc 1.5 to 2.5 m from the can (40 degrees each way from
-  where it started) while the turret tracks and shoots on the move. Up to 30 s.
-- **Down: step-back.** Drives to 1.5 m, 2.25 m and 3 m from the can and shoots 3 s at each, so the
-  hood and flywheel visibly change.
+- **Up: orbit.** Moves onto a band 1.5 to 2.5 m from the can (aiming, not firing), then swings back
+  and forth on an arc (40 degrees each way from where it started) while the turret tracks and shoots
+  on the move. Up to 30 s. If it does not reach the band within 3 s it ends without firing.
+- **Down: step-back.** Drives to 1.5 m, 2.25 m and 3 m from the can (aiming, not firing) and shoots
+  3 s at each one only after arriving. A station not reached within 4 s ends the routine.
 - **Right: pirouette.** Stays in place and sways its heading 60 degrees either side of the can on a
   4 s cycle while the turret stays locked on and fires. 16 s.
 
-Limits on every routine: at most 1 m/s and the speed mode (SLOW 30% / NORMAL 50%), at most 2 rad/s
-of turn, a gentle speed-up limit, and a 3 m leash: the routine stops if the robot gets more than 3 m
-from where it started. It also stops if the tag has not been seen for 10 s or the shooter is disarmed.
-Clear about a 4 m circle around the robot and keep people behind the can.
+Orbit and step-back only start between 1 m and 3.25 m from the can. Start there.
 
-While `Demo/Enabled` is on, vision pose fusion is off: the tag on the can is not where the field
-layout puts that ID, so fusing it would drag the robot's pose and heading. The tracker and the
-routines run on odometry alone.
+Runs only with `Demo/Enabled` on and the shooter armed (never ungated). Stops at once on release, B,
+disarming, `Demo/Enabled` turned off, the tag not seen for 10 s, or the robot getting more than 2 m
+from where it started.
+
+Limits on every routine: at most 1 m/s and the speed mode (SLOW 30% / NORMAL 50%), at most 2 rad/s
+of turn, and a gentle speed-up limit.
+
+**Clear space:** the robot center may travel up to 2 m from its start. Add half the robot's diagonal
+(about 0.5 m) and stopping distance (about 0.2 m at 1 m/s), and round up: keep everyone outside a circle of at least
+3 m radius (6 m across) around the start point. The can sits inside that circle, and people stand
+on the far side of it, behind the can.
+
+While `Demo/Enabled` is on (and while a routine is running), vision pose fusion is off: the tag on
+the can is not where the field layout puts that ID, so fusing it would drag the robot's pose and
+heading. The tracker and the routines run on odometry alone.
 
 ## Rumble (same on both)
 

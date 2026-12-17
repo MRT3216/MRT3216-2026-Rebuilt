@@ -477,7 +477,8 @@ class FeedSequenceTest {
         assertTrue(FeedGate.reachable(-250.0, 270.0, 515.0), "-250 is 470");
         assertEquals(470.0, FeedGate.inWindowEquivalent(-250.0, 270.0, 515.0), 1e-9);
         assertEquals(470.0, HybridShotTargets.inWindowDeg(-250.0, 270.0, 515.0), 1e-9);
-        assertFalse(FeedGate.reachable(100.0, 270.0, 515.0));
+        assertTrue(FeedGate.reachable(100.0, 270.0, 515.0), "100 is 460");
+        assertFalse(FeedGate.reachable(100.0, 270.0, 400.0), "460 is past 400");
         assertTrue(FeedGate.reachable(-90.0, -90.0, 155.0), "lower bound itself");
         assertTrue(FeedGate.reachable(155.0, -90.0, 155.0), "upper bound itself");
     }

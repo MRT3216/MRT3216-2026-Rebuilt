@@ -97,7 +97,9 @@ class HybridTurretUtilTest {
         // Heading 90 deg: robot-left (+vy) is field -X. A pure strafe must give the same shot as the
         // equivalent field velocity (-1, 0) passed straight to the field-frame solver, so dropping
         // the strafe component (vy) would fail this.
-        var pose = new Pose2d(4.0, 4.0, Rotation2d.fromDegrees(90));
+        // Placed so the hub is straight ahead (+Y) and the strafe (field -X) is across the line of
+        // sight, where it moves the aim.
+        var pose = new Pose2d(8.0, 0.0, Rotation2d.fromDegrees(90));
         var strafe = moving(pose, new ChassisSpeeds(0.0, 1.0, 0.0));
         var expected =
                 HybridTurretUtil.computeMovingShot(

@@ -475,6 +475,35 @@ public final class ShooterConstants {
         // Encoder inversions (set true if an encoder reads backwards w.r.t. mechanism positive).
         public static final boolean kCRTEncoder1Inverted = false;
         public static final boolean kCRTEncoder2Inverted = false;
+
+        // ── Profiled control (roboRIO profile + feedforward, see ProfiledMechanismController) ──
+        // Volts and turret rotations. OFF until the bench test in docs/TurretProfiling.md passes;
+        // with it off the turret runs the YAMS on-board PID above, unchanged.
+
+        /** Master switch for profiled turret control. */
+        public static final boolean kUseProfiledControl = false;
+
+        // Gains. kV is NEO free speed through 27:1 (12 V / 3.50 rot/s); kA from kMOI and the NEO's
+        // torque constant; kS is a placeholder. Replace all with SysId. kP = 180 V/rot is 1 V at
+        // 2 deg of error. (The SPARK's kP above is duty cycle per rotation: kP 3 there = 36 V/rot.)
+        public static final double kProfiledS = 0.25;
+        public static final double kProfiledV = 3.42;
+        public static final double kProfiledA = 0.05;
+        public static final double kProfiledP = 180.0;
+        public static final double kProfiledD = 0.0;
+
+        public static final AngularVelocity kProfiledMaxVelocity = DegreesPerSecond.of(600.0);
+        public static final AngularAcceleration kProfiledMaxAccel =
+                DegreesPerSecondPerSecond.of(2400.0);
+
+        /** Output cap. Starts at 2 V for the first bench test; raise once the motion is verified. */
+        public static final double kProfiledMaxVolts = 2.0;
+
+        /** Error below which kS is not applied at rest (stops hunting around the target). */
+        public static final Angle kProfiledStaticDeadband = Degrees.of(0.5);
+
+        /** Aim-goal jumps bigger than this in one loop (a wrap or a new target) are not tracked. */
+        public static final Angle kTrackingMaxStep = Degrees.of(20);
     }
 
     // -------------------------------------------------------------------------

@@ -3,6 +3,9 @@ package frc.robot.subsystems.intake;
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Degrees;
 import static edu.wpi.first.units.Units.DegreesPerSecond;
+import static edu.wpi.first.units.Units.Rotations;
+import static edu.wpi.first.units.Units.RotationsPerSecond;
+import static edu.wpi.first.units.Units.RotationsPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Second;
 import static edu.wpi.first.units.Units.Seconds;
 import static edu.wpi.first.units.Units.Volts;
@@ -21,6 +24,7 @@ import static frc.robot.subsystems.intake.IntakeConstants.Pivot.kP_sim;
 import static frc.robot.subsystems.intake.IntakeConstants.Pivot.kStatorCurrentLimit;
 import static frc.robot.subsystems.intake.IntakeConstants.Pivot.kTolerance;
 
+import com.revrobotics.spark.SparkAbsoluteEncoder;
 import com.revrobotics.spark.SparkFlex;
 import edu.wpi.first.math.Pair;
 import edu.wpi.first.math.system.plant.DCMotor;
@@ -28,15 +32,20 @@ import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
+import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Robot;
 import frc.robot.constants.Constants;
 import frc.robot.constants.RobotMap;
+import frc.robot.subsystems.intake.IntakeConstants.Pivot;
+import frc.robot.util.control.AbsoluteAngle;
+import frc.robot.util.control.FeedSweep;
+import frc.robot.util.control.ProfiledMechanismController;
+import java.util.function.BooleanSupplier;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
-import yams.gearing.GearBox;
-import yams.gearing.MechanismGearing;
 import yams.mechanisms.config.ArmConfig;
 import yams.mechanisms.positional.Arm;
 import yams.motorcontrollers.SmartMotorController;
@@ -74,6 +83,12 @@ public class IntakePivotSubsystem extends SubsystemBase {
         public Voltage volts = Volts.of(0);
         /** Stator current draw of the motor. */
         public Current current = Amps.of(0);
+        /** Through-bore reading on the left SPARK Flex, raw 0-1 rotation. */
+        public double absoluteRawRotations = 0.0;
+        /** Through-bore reading as an arm angle, rollover moved half a turn from deployed. */
+        public Angle absoluteAngle = Degrees.of(0);
+        /** True when the through-bore reading is finite and inside the arm's possible travel. */
+        public boolean absoluteValid = false;
     }
 
     private final IntakePivotInputsAutoLogged intakePivotInputs = new IntakePivotInputsAutoLogged();
@@ -87,6 +102,9 @@ public class IntakePivotSubsystem extends SubsystemBase {
             new SparkFlex(RobotMap.Intake.Pivot.kLeftMotorId, SparkFlex.MotorType.kBrushless);
     private final SparkFlex rightPivotMotor =
             new SparkFlex(RobotMap.Intake.Pivot.kRightMotorId, SparkFlex.MotorType.kBrushless);
+
+    /** Through-bore on the left SPARK Flex data port, read directly (not as YAMS feedback). */
+    private final SparkAbsoluteEncoder absoluteEncoder = leftPivotMotor.getAbsoluteEncoder();
 
     // endregion
 
@@ -102,6 +120,42 @@ public class IntakePivotSubsystem extends SubsystemBase {
     private final ArmConfig intakePivotConfig;
 
     private final Arm intakePivot;
+
+    /** roboRIO profile + feedforward used when {@link Pivot#kUseProfiledControl} is on. */
+    private final ProfiledMechanismController profiled =
+            new ProfiledMechanismController(
+                    new ProfiledMechanismController.Gains(
+                            Pivot.kProfiledS,
+                            Pivot.kProfiledV,
+                            Pivot.kProfiledA,
+                            Pivot.kProfiledG,
+                            Pivot.kProfiledP,
+                            Pivot.kProfiledD),
+                    new ProfiledMechanismController.Limits(
+                            Pivot.kProfiledMaxVelocity.in(RotationsPerSecond),
+                            Pivot.kProfiledMaxAccel.in(RotationsPerSecondPerSecond),
+                            Pivot.kProfiledMaxVolts,
+                            Pivot.kProfiledMinAngle.in(Rotations),
+                            Pivot.kProfiledMaxAngle.in(Rotations),
+                            kTolerance.in(Rotations),
+                            Degrees.of(0.5).in(Rotations),
+                            Degrees.of(20).in(Rotations),
+                            -Pivot.kHorizontalAngle.in(Rotations)));
+
+    private static final double kLoopSeconds = 0.02;
+
+    /**
+     * Possible arm travel (hard stops plus 5 deg). A through-bore reading outside it is not trusted.
+     */
+    private static final Angle kPlausibleMin = Pivot.kHardLimitMin.minus(Degrees.of(5));
+
+    private static final Angle kPlausibleMax = Pivot.kHardLimitMax.plus(Degrees.of(5));
+
+    /**
+     * True once the motor encoder has been seeded from a plausible through-bore reading. Profiled
+     * output is 0 V until then, so software limits never act on a guessed position.
+     */
+    private boolean positionTrusted = false;
 
     // endregion
 
@@ -128,7 +182,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
                         // .withExternalEncoderInverted(false)
                         // .withUseExternalFeedbackEncoder(true)
                         // .withExternalEncoderZeroOffset(kEncoderZeroOffset)
-                        .withExternalEncoderGearing(new MechanismGearing(GearBox.fromStages("1:1")))
+                        // .withExternalEncoderGearing(new MechanismGearing(GearBox.fromStages("1:1")))
                         .withFollowers(Pair.of(rightPivotMotor, true));
 
         smartMotor = new SparkWrapper(leftPivotMotor, DCMotor.getNeoVortex(2), motorConfig);
@@ -142,6 +196,20 @@ public class IntakePivotSubsystem extends SubsystemBase {
                         .withStartingPosition(Degrees.of(90))
                         .withHardLimit(Degrees.of(0), Degrees.of(90));
         intakePivot = new Arm(intakePivotConfig);
+
+        // Profiled mode trusts the through-bore, not the 90 deg boot guess above.
+        // (Sim has no through-bore, so it keeps the YAMS starting position.)
+        if (Pivot.kUseProfiledControl) {
+            if (RobotBase.isReal()) {
+                double raw = absoluteEncoder.getPosition();
+                trySeed(
+                        raw,
+                        AbsoluteAngle.centered(
+                                raw, Pivot.kAbsoluteZeroRotations, Pivot.kAbsoluteEncoderInverted));
+            } else {
+                positionTrusted = true; // sim starts at the known YAMS starting position
+            }
+        }
     }
 
     // endregion
@@ -158,6 +226,19 @@ public class IntakePivotSubsystem extends SubsystemBase {
         intakePivotInputs.volts = smartMotor.getVoltage();
         intakePivotInputs.current = smartMotor.getStatorCurrent();
         intakePivotInputs.setpoint = smartMotor.getMechanismPositionSetpoint().orElse(Degrees.of(0));
+        intakePivotInputs.absoluteRawRotations = absoluteEncoder.getPosition();
+        intakePivotInputs.absoluteAngle =
+                Rotations.of(
+                        AbsoluteAngle.centered(
+                                intakePivotInputs.absoluteRawRotations,
+                                Pivot.kAbsoluteZeroRotations,
+                                Pivot.kAbsoluteEncoderInverted));
+        intakePivotInputs.absoluteValid =
+                AbsoluteAngle.isPlausible(
+                        intakePivotInputs.absoluteRawRotations,
+                        intakePivotInputs.absoluteAngle.in(Rotations),
+                        kPlausibleMin.in(Rotations),
+                        kPlausibleMax.in(Rotations));
         Logger.recordOutput(
                 "Mechanisms/IntakePivotIsMoving",
                 Math.abs(intakePivotInputs.velocity.in(DegreesPerSecond)) > 2.0);
@@ -170,6 +251,45 @@ public class IntakePivotSubsystem extends SubsystemBase {
         updateInputs();
         Logger.processInputs("Intake/Pivot", intakePivotInputs);
         intakePivot.updateTelemetry();
+
+        // While disabled and still, keep the motor encoder matched to the through-bore so slips
+        // against the hard stops never carry into the next enable.
+        if (Pivot.kUseProfiledControl
+                && RobotBase.isReal()
+                && DriverStation.isDisabled()
+                && Math.abs(intakePivotInputs.velocity.in(DegreesPerSecond)) < 1.0
+                && (!positionTrusted
+                        || Math.abs(
+                                        intakePivotInputs.absoluteAngle.in(Degrees)
+                                                - intakePivotInputs.angle.in(Degrees))
+                                > 1.0)) {
+            trySeed(
+                    intakePivotInputs.absoluteRawRotations,
+                    intakePivotInputs.absoluteAngle.in(Rotations));
+        }
+        Logger.recordOutput("Intake/Pivot/Profiled/PositionTrusted", positionTrusted);
+    }
+
+    /** Seed the motor encoder from the through-bore, only if the reading is plausible. */
+    private void trySeed(double rawRotations, double angleRotations) {
+        boolean plausible =
+                AbsoluteAngle.isPlausible(
+                        rawRotations,
+                        angleRotations,
+                        kPlausibleMin.in(Rotations),
+                        kPlausibleMax.in(Rotations));
+        Logger.recordOutput("Intake/Pivot/Profiled/SeedRejected", !plausible);
+        if (!plausible) {
+            return;
+        }
+        smartMotor.setEncoderPosition(Rotations.of(angleRotations));
+        positionTrusted = true;
+        Logger.recordOutput("Intake/Pivot/Profiled/SeededDeg", angleRotations * 360.0);
+    }
+
+    /** Zero output; used when a profiled command ends or is interrupted. */
+    private void stopOutput() {
+        smartMotor.setVoltage(Volts.of(0));
     }
 
     @Override
@@ -221,6 +341,130 @@ public class IntakePivotSubsystem extends SubsystemBase {
     public Command setVoltage(Voltage volts) {
         return intakePivot.setVoltage(volts);
     }
+
+    // region Profiled control
+
+    /** Returns the arm angle the profiled controller works from. */
+    public Angle getAngle() {
+        return intakePivotInputs.angle;
+    }
+
+    /** Returns true if the arm is within {@code tolerance} of {@code angle}. */
+    public boolean isNear(Angle angle, Angle tolerance) {
+        return Math.abs(intakePivotInputs.angle.in(Degrees) - angle.in(Degrees))
+                <= tolerance.in(Degrees);
+    }
+
+    /**
+     * Profiled move to {@code angle}, then hold it. When the goal is the deploy stop and the arm is
+     * already within {@link Pivot#kDeployRestBand} of it, the arm rests on the stop at 0 V instead
+     * of fighting it.
+     *
+     * @param angle target arm angle
+     * @return a command that never ends on its own
+     */
+    public Command profiledHold(Angle angle) {
+        double goal = angle.in(Rotations);
+        return startRun(this::resetProfile, () -> driveProfiled(goal, 0.0))
+                .finallyDo(this::stopOutput)
+                .withName("IntakePivot.ProfiledHold");
+    }
+
+    /**
+     * Profiled move to {@code angle}; finishes once the arm is within tolerance. A move to the deploy
+     * stop finishes inside {@link Pivot#kDeployRestBand}, where the arm is left resting on the stop.
+     *
+     * @param angle target arm angle
+     * @return a command that ends at the target
+     */
+    public Command profiledMoveTo(Angle angle) {
+        Angle doneBand =
+                angle.in(Rotations) <= deployedRotations() + 1e-6 ? Pivot.kDeployRestBand : kTolerance;
+        return profiledHold(angle)
+                .until(() -> isNear(angle, doneBand))
+                .withName("IntakePivot.ProfiledMoveTo");
+    }
+
+    /**
+     * Feed sweep: while {@code feeding} is true, rise slowly from the arm's current angle to stowed
+     * with a small wiggle, pushing the last balls into the spindexer. Pauses when feeding pauses.
+     *
+     * @param feeding true while balls are being fed to the shooter
+     * @return a command that holds the top once the sweep finishes and never ends on its own
+     */
+    public Command feedSweep(BooleanSupplier feeding) {
+        FeedSweep sweep =
+                new FeedSweep(
+                        deployedRotations(),
+                        Pivot.kStowedAngle.in(Rotations),
+                        Pivot.kSweepRiseSeconds,
+                        Pivot.kSweepWiggleAmplitude.in(Rotations),
+                        Pivot.kSweepWiggleHz);
+        return startRun(
+                        () -> {
+                            resetProfile();
+                            sweep.reset(intakePivotInputs.angle.in(Rotations));
+                        },
+                        () -> {
+                            boolean isFeeding = feeding.getAsBoolean();
+                            FeedSweep.Goal goal = sweep.update(kLoopSeconds, isFeeding);
+                            Logger.recordOutput("Intake/Pivot/Sweep/Feeding", isFeeding);
+                            Logger.recordOutput("Intake/Pivot/Sweep/Finished", sweep.isFinished());
+                            driveProfiled(goal.position(), goal.velocity());
+                        })
+                .finallyDo(this::stopOutput)
+                .withName("IntakePivot.FeedSweep");
+    }
+
+    private static double deployedRotations() {
+        return Pivot.kDeployedAngle.in(Rotations);
+    }
+
+    private void resetProfile() {
+        smartMotor.stopClosedLoopController();
+        profiled.reset(
+                intakePivotInputs.angle.in(Rotations),
+                intakePivotInputs.velocity.in(RotationsPerSecond));
+    }
+
+    private void driveProfiled(double goalRotations, double goalVelocity) {
+        if (!positionTrusted) {
+            // No trusted position yet: no output, and restart the profile once there is one.
+            stopOutput();
+            resetProfile();
+            Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
+            return;
+        }
+        double position = intakePivotInputs.angle.in(Rotations);
+        ProfiledMechanismController.Output out =
+                profiled.calculate(
+                        position,
+                        intakePivotInputs.velocity.in(RotationsPerSecond),
+                        goalRotations,
+                        goalVelocity,
+                        kLoopSeconds);
+
+        double volts = out.volts();
+        boolean resting =
+                goalRotations <= deployedRotations() + 1e-6
+                        && position <= deployedRotations() + Pivot.kDeployRestBand.in(Rotations);
+        if (resting) {
+            volts = 0.0;
+        }
+        smartMotor.setVoltage(Volts.of(volts));
+
+        Logger.recordOutput("Intake/Pivot/Profiled/GoalDeg", out.goalPosition() * 360.0);
+        Logger.recordOutput("Intake/Pivot/Profiled/ReferenceDeg", out.referencePosition() * 360.0);
+        Logger.recordOutput(
+                "Intake/Pivot/Profiled/ReferenceVelocityDegPerSec", out.referenceVelocity() * 360.0);
+        Logger.recordOutput("Intake/Pivot/Profiled/FeedforwardVolts", out.feedforwardVolts());
+        Logger.recordOutput("Intake/Pivot/Profiled/FeedbackVolts", out.feedbackVolts());
+        Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", volts);
+        Logger.recordOutput("Intake/Pivot/Profiled/Resting", resting);
+        Logger.recordOutput("Intake/Pivot/Profiled/AtGoal", out.atGoal());
+    }
+
+    // endregion
 
     /** Run a YAMS SysId routine for feedforward characterization. */
     public Command sysId() {

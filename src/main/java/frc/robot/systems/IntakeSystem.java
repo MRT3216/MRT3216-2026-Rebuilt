@@ -2,6 +2,7 @@ package frc.robot.systems;
 
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
+import java.util.function.BooleanSupplier;
 import frc.robot.subsystems.intake.IntakeConstants;
 import frc.robot.subsystems.intake.IntakePivotSubsystem;
 import frc.robot.subsystems.intake.IntakeRollersSubsystem;
@@ -204,6 +205,92 @@ public class IntakeSystem {
                 .withTimeout(0.4)
                 .andThen(Commands.runOnce(() -> currentState = IntakeStates.Deployed))
                 .withName("Intake.DutyCycleDeploy");
+    }
+
+    // endregion
+
+    // region Public API — profiled (roboRIO profile + feedforward)
+
+    /** Profiled deploy to the deploy stop; the arm then rests on the stop. */
+    public Command profiledDeploy() {
+        return intakePivot
+                .profiledMoveTo(IntakeConstants.Pivot.kDeployedAngle)
+                .andThen(Commands.runOnce(() -> currentState = IntakeStates.Deployed))
+                .withName("Intake.ProfiledDeploy");
+    }
+
+    /** Profiled stow. */
+    public Command profiledStow() {
+        return intakePivot
+                .profiledMoveTo(IntakeConstants.Pivot.kStowedAngle)
+                .andThen(Commands.runOnce(() -> currentState = IntakeStates.Stowed))
+                .withName("Intake.ProfiledStow");
+    }
+
+    /**
+     * Feed sweep: while {@code feeding} is true the arm rises slowly to stowed with a small wiggle,
+     * pushing the last balls into the spindexer; it pauses when feeding pauses and holds at the top
+     * when done. The state becomes Stowed at the start, so the next intake press re-deploys (and
+     * takes the pivot back from this command).
+     *
+     * @param feeding true while balls are being fed to the shooter
+     * @return a command that runs until another command takes the pivot
+     */
+    public Command feedSweep(BooleanSupplier feeding) {
+        return Commands.runOnce(() -> currentState = IntakeStates.Stowed)
+                .andThen(intakePivot.feedSweep(feeding))
+                .withName("Intake.FeedSweep");
+    }
+
+    // endregion
+
+    // region Public API — selected by IntakeConstants.Pivot.kUseProfiledControl
+
+    private static boolean profiledOn() {
+        return IntakeConstants.Pivot.kUseProfiledControl;
+    }
+
+    /** Deploy: profiled when enabled, otherwise the duty-cycle pulse. */
+    public Command runDeploy() {
+        return profiledOn() ? profiledDeploy() : dutyCycleDeploy();
+    }
+
+    /** Hold to intake: deploy if needed, then run the rollers. */
+    public Command runIntake() {
+        if (!profiledOn()) {
+            return dutyCycleIntake();
+        }
+        return Commands.either(
+                        intakeRollers.intakeBalls(),
+                        profiledDeploy().andThen(intakeRollers.intakeBalls()),
+                        () -> currentState == IntakeStates.Deployed)
+                .withName("Intake.RunIntake");
+    }
+
+    /** Hold to eject: deploy if needed, then run the rollers in reverse. */
+    public Command runEject() {
+        if (!profiledOn()) {
+            return dutyCycleEject();
+        }
+        return Commands.either(
+                        intakeRollers.ejectBalls(),
+                        profiledDeploy().andThen(intakeRollers.ejectBalls()),
+                        () -> currentState == IntakeStates.Deployed)
+                .withName("Intake.RunEject");
+    }
+
+    /**
+     * Hold to agitate by hand: the feed sweep (always advancing while held) with the rollers
+     * pulling in, or the duty-cycle bounce when profiled control is off.
+     */
+    public Command runAgitate() {
+        if (!profiledOn()) {
+            return dutyCycleAgitate();
+        }
+        return intakeRollers
+                .intakeBalls()
+                .alongWith(feedSweep(() -> true))
+                .withName("Intake.RunAgitate");
     }
 
     // endregion

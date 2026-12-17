@@ -15,10 +15,9 @@ import com.pathplanner.lib.auto.NamedCommands;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.net.WebServer;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.GenericHID.RumbleType;
-import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
@@ -34,6 +33,7 @@ import frc.robot.subsystems.drive.GyroIOPigeon2;
 import frc.robot.subsystems.drive.ModuleIO;
 import frc.robot.subsystems.drive.ModuleIOSim;
 import frc.robot.subsystems.drive.ModuleIOTalonFX;
+import frc.robot.subsystems.intake.IntakeConstants;
 import frc.robot.subsystems.intake.IntakePivotSubsystem;
 import frc.robot.subsystems.intake.IntakeRollersSubsystem;
 import frc.robot.subsystems.lights.*;
@@ -44,6 +44,7 @@ import frc.robot.subsystems.shooter.ShooterConstants.HybridAimingConstants;
 import frc.robot.subsystems.shooter.ShooterConstants.ShootMode;
 import frc.robot.subsystems.shooter.SpindexerSubsystem;
 import frc.robot.subsystems.shooter.TurretSubsystem;
+import frc.robot.subsystems.vision.TagTargetTracker;
 import frc.robot.subsystems.vision.Vision;
 import frc.robot.subsystems.vision.VisionConstants;
 import frc.robot.subsystems.vision.VisionIO;
@@ -52,8 +53,10 @@ import frc.robot.subsystems.vision.VisionIOPhotonVisionSim;
 import frc.robot.systems.IntakeSystem;
 import frc.robot.systems.ShooterSystem;
 import frc.robot.util.AllianceFlipUtil;
+import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.RobotMapValidator;
+import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
@@ -80,6 +83,8 @@ public class RobotContainer {
     private final IntakePivotSubsystem intakePivotSubsystem = new IntakePivotSubsystem();
     private final IntakeRollersSubsystem intakeRollersSubsystem = new IntakeRollersSubsystem();
     private final LEDSubsystem ledSubsystem = new LEDSubsystem();
+    // Assigned in the constructor after drive and vision exist.
+    private TagTargetTracker tagTarget;
 
     // Aggregated shooter system
     private final ShooterSystem shooterSystem =
@@ -92,6 +97,10 @@ public class RobotContainer {
     // Controller
     private final CommandXboxController driverController = new CommandXboxController(0);
     private final CommandXboxController operatorController = new CommandXboxController(1);
+
+    // The one owner of driver rumble (priorities keep cues from cutting each other off).
+    private final RumbleFeedback rumble =
+            new RumbleFeedback(v -> driverController.setRumble(RumbleType.kBothRumble, v));
 
     /**
      * Current shoot mode — toggled by the Y button during teleop. Starts at {@link ShootMode#FULL}
@@ -196,6 +205,10 @@ public class RobotContainer {
                 }
         }
 
+        // Demo target: lock onto one chosen AprilTag (Demo/TargetTagId on the dashboard).
+        tagTarget = new TagTargetTracker(drive::getPose);
+        vision.setTagTracker(tagTarget);
+
         // Register auto commands
         NamedCommands.registerCommand("Run Intake", intakeSystem.dutyCycleIntake());
         NamedCommands.registerCommand(
@@ -208,7 +221,7 @@ public class RobotContainer {
                         ShootingLookupTable.Mode.HUB,
                         () -> currentShootMode));
         // Autos use the non-hybrid aimAndShoot so the drivetrain is free for
-        // PathPlanner path-following.  "Hybrid Aim and Shoot" is kept as an
+        // PathPlanner path-following. "Hybrid Aim and Shoot" is kept as an
         // alias that points to the same turret-only command.
         NamedCommands.registerCommand(
                 "Hybrid Aim and Shoot",
@@ -229,6 +242,11 @@ public class RobotContainer {
 
     // endregion
 
+    /** Fallback shot target when no demo tag has been seen: the alliance hub. */
+    private static edu.wpi.first.math.geometry.Translation3d hubTarget() {
+        return AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint);
+    }
+
     // region Default commands
 
     private void configureDefaultCommands() {
@@ -243,14 +261,15 @@ public class RobotContainer {
                         () -> -driverController.getLeftY(),
                         () -> -driverController.getLeftX(),
                         () -> -driverController.getRightX(),
-                        () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint).toTranslation2d(),
+                        () -> tagTarget.getTarget().orElse(hubTarget()).toTranslation2d(),
                         () -> drive.getPose(),
                         () -> driverController.getRightTriggerAxis() > 0.5,
                         () ->
-                                (driverController.getRightTriggerAxis() > 0.5
-                                                && HubShiftUtil.getShiftedShiftInfo().active())
-                                        ? HybridAimingConstants.kShootingSpeedScalar
-                                        : 1.0));
+                                DemoMode.speedScalar()
+                                        * ((driverController.getRightTriggerAxis() > 0.5
+                                                        && HubShiftUtil.getShiftedShiftInfo().active())
+                                                ? HybridAimingConstants.kShootingSpeedScalar
+                                                : 1.0)));
 
         // Kicker should stop (do not coast) when idle — use persistent stopHold()
         // so the subsystem remains at zero output when no one owns it.
@@ -302,145 +321,108 @@ public class RobotContainer {
         // Back change the binding to driverController.back().
         driverController.start().onTrue(resetGyroZeroCommand());
 
-        // Warn both controllers with continuous rumble if FMS has not sent game-specific
-        // data (hub winner) within 1 second of teleop start and no manual override is set.
-        // Only active when connected to a real FMS — otherwise bench testing would
-        // trigger permanent rumble since the game-specific message is always empty.
-        // Mirrors 6328's autoWinnerNotSet alert.
-        Timer teleopElapsedTimer = new Timer();
-        RobotModeTriggers.teleop().onTrue(Commands.runOnce(teleopElapsedTimer::restart));
-        RobotModeTriggers.teleop()
-                .and(DriverStation::isFMSAttached)
-                .and(() -> DriverStation.getGameSpecificMessage().isEmpty())
-                .and(() -> HubShiftUtil.getAllianceWinOverride().isEmpty())
-                .and(() -> teleopElapsedTimer.hasElapsed(1.0))
-                .whileTrue(
-                        Commands.runEnd(
-                                () -> {
-                                    driverController.setRumble(RumbleType.kBothRumble, 1.0);
-                                    operatorController.setRumble(RumbleType.kBothRumble, 1.0);
-                                },
-                                () -> {
-                                    driverController.setRumble(RumbleType.kBothRumble, 0.0);
-                                    operatorController.setRumble(RumbleType.kBothRumble, 0.0);
-                                }));
+        // Automatic feed sweep: once balls start feeding to the shooter with the intake down, the arm
+        // rises slowly to stowed (pausing whenever feeding pauses) to push the last balls into the
+        // spindexer. Only with profiled pivot control on.
+        new Trigger(
+                        () ->
+                                IntakeConstants.Pivot.kUseProfiledControl
+                                        && spindexerSubsystem.isFeeding()
+                                        && intakeSystem.getState() == IntakeSystem.IntakeStates.Deployed)
+                .onTrue(intakeSystem.feedSweep(spindexerSubsystem::isFeeding));
     }
 
     /**
-     * Configure bindings used on the REAL robot for competition-style operation.
+     * Configure bindings used on the REAL robot (demo bot).
      *
-     * <p><b>Driver</b> owns driving and shooting (hub + pass). <b>Operator</b> owns intake,
-     * shoot-mode selection, and secondary ball-handling overrides. Longer-lived or tuning helpers
-     * belong in {@link #configureTestButtonBindings()} and should be enabled only in tuning mode.
+     * <p><b>Driver:</b> Back = arm/disarm the shooter (demo safety), RT = aim at the demo tag and
+     * shoot (needs armed and a recent tag sighting), RB = fixed-speed shot (armed only, no tag
+     * needed), LT = intake, LB = eject, A = agitate, B = clear shooter, X = speed mode.
      */
     private void configureRealButtonBindings() {
-        // ── Driver: shooting ─────────────────────────────────────────
+        Trigger shooterArmed = new Trigger(DemoMode::canShoot);
 
-        // Right trigger: hybrid aim and shoot — turret clamped to asymmetric
-        // travel limits (see HybridAimingConstants), drivetrain heading assist
-        // (via drive default command), full feed. See docs/HybridAiming.md.
+        // Back toggles the armed state. Disarming on disable happens in Robot.disabledInit().
+        driverController.back().onTrue(Commands.runOnce(DemoMode::toggleArmed));
+
+        // Right trigger: aim the turret at the demo tag and shoot. Only fires with a recent tag
+        // sighting, so it never shoots blind. The drive default also turns toward the same target.
+        Trigger tagShot = driverController.rightTrigger().and(shooterArmed).and(tagTarget::hasTarget);
+        tagShot.whileTrue(
+                shooterSystem.hybridAimAndShoot(
+                        () -> drive.getPose(),
+                        () -> drive.getChassisSpeeds(),
+                        () -> tagTarget.getTarget().orElse(hubTarget()),
+                        3,
+                        ShootingLookupTable.Mode.HUB,
+                        () -> currentShootMode));
+
+        // Right bumper: fixed-speed shot for when no tag is in view (still needs armed).
+        Trigger manualShot = driverController.rightBumper().and(shooterArmed);
+        manualShot.whileTrue(shooterSystem.shoot());
+
+        // LEDs: show armed state, tag in view, aiming, manual shot and low battery.
+        ledSubsystem.setDemoPatternSupplier(
+                () ->
+                        DemoLedPattern.resolve(
+                                RobotController.getBatteryVoltage() > 0.0
+                                        && RobotController.getBatteryVoltage()
+                                                <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
+                                manualShot.getAsBoolean(),
+                                tagShot.getAsBoolean(),
+                                DemoMode.isEnabled(),
+                                DemoMode.isShooterArmed(),
+                                tagTarget.seenWithin(0.5)));
+
+        // Rumble: short buzz when the tag is first seen, double buzz when aiming starts, long buzz
+        // when armed and the held tag has not been seen for 2 s (the target point is going stale).
+        new Trigger(() -> tagTarget.seenWithin(0.5))
+                .and(RobotModeTriggers.teleop())
+                .onTrue(
+                        Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
+        tagShot.onTrue(
+                Commands.runOnce(
+                        () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
+        new Trigger(
+                        () ->
+                                DemoMode.staleTagWarning(
+                                        DemoMode.isShooterArmed(),
+                                        tagTarget.hasTarget(),
+                                        tagTarget.seenWithin(2.0)))
+                .and(RobotModeTriggers.teleop())
+                .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
+
+        driverController.leftTrigger().whileTrue(intakeSystem.runIntake());
+        driverController.leftBumper().whileTrue(intakeSystem.runEject());
+
+        // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
         driverController
-                .rightTrigger()
-                .whileTrue(
-                        shooterSystem.hybridAimAndShoot(
-                                () -> drive.getPose(),
-                                () -> drive.getChassisSpeeds(),
-                                () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
-                                3,
-                                ShootingLookupTable.Mode.HUB,
-                                () -> currentShootMode));
-        // Aim-lock LED while hub shooting is active.
-        driverController
-                .rightTrigger()
-                .onTrue(ledSubsystem.setAimLockLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setAimLockLEDCommand(() -> false));
-
-        // Left trigger: hybrid pass shot — aims at nearest pass target landing
-        // zone with turret clamped to travel limits, drivetrain heading assist.
-        // Uses PASS lookup table. Feed is ungated (fires freely).
-        driverController
-                .leftTrigger()
-                .whileTrue(
-                        shooterSystem.hybridAimAndShootPass(
-                                () -> drive.getPose(), () -> drive.getChassisSpeeds(), 3));
-        // Aim-lock LED while pass shooting is active.
-        driverController
-                .leftTrigger()
-                .onTrue(ledSubsystem.setAimLockLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setAimLockLEDCommand(() -> false));
-
-        // ── Operator: intake ───────────────────────────────────────────
-
-        // Right trigger: hold to intake (deploy arm + run rollers).
-        operatorController.rightTrigger().whileTrue(intakeSystem.dutyCycleIntake());
-
-        // Left trigger: hold to reverse intake (eject balls).
-        operatorController.leftTrigger().whileTrue(intakeSystem.dutyCycleEject());
-
-        // ── Operator: secondary ball-handling & overrides ───────────────
-
-        // A button: agitate (re-deploy arm + jog rollers) to dislodge stuck balls.
-        // On release, only resume intaking if the operator is still holding the
-        // right trigger — otherwise the rollers would run indefinitely because
-        // dutyCycleIntake() is a RunCommand with no natural end condition.
-        // Note: dutyCycleAgitate() resets state to Stowed via finallyDo(), so
-        // the onFalse always re-deploys the arm. Rollers are NOT restarted —
-        // the operator uses RT to resume intaking after agitation.
-        operatorController
                 .a()
-                .whileTrue(intakeSystem.dutyCycleAgitate())
-                .onFalse(intakeSystem.dutyCycleDeploy());
+                .whileTrue(intakeSystem.runAgitate())
+                .onFalse(intakeSystem.runDeploy());
 
-        // B button: clear / unjam shooter system while held.
-        operatorController.b().whileTrue(shooterSystem.clearShooterSystem());
+        // B: clear / unjam shooter system while held.
+        driverController.b().whileTrue(shooterSystem.clearShooterSystem());
 
-        // X button: defence mode (red/blue strobe LEDs while held).
-        operatorController
+        // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
+        // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.
+        // With Demo/Enabled off, X keeps its old job: the defence LEDs while held.
+        // Bound to the physical button's press, with demo mode checked at that moment, so turning
+        // Demo/Enabled on while X is already held never changes the speed mode.
+        driverController
                 .x()
-                .onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true))
-                .onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
-
-        // ── Operator: shoot-mode toggle ─────────────────────────────────
-
-        // Y button: toggle between FULL (auto-aim + SOTF) and FULL_STATIC
-        // (turret locked at 0°, no lead compensation — manual aim fallback).
-        operatorController
-                .y()
                 .onTrue(
                         Commands.runOnce(
                                 () -> {
-                                    if (currentShootMode == ShootMode.FULL_STATIC) {
-                                        currentShootMode = ShootMode.FULL;
-                                    } else {
-                                        currentShootMode = ShootMode.FULL_STATIC;
+                                    if (DemoMode.isEnabled()) {
+                                        DemoMode.cycleSpeedMode();
                                     }
-                                    Logger.recordOutput("ShooterTelemetry/shootMode", currentShootMode.name());
                                 }));
-
-        // ── Operator: RPM fudge adjustment ──────────────────────────────
-        // RB/LB adjust the RPM fudge factor in ±50 RPM increments.
-        // Writes through to the LoggedTunableNumber so the dashboard
-        // Number Slider updates in real time. Clamped to ±200 RPM.
-
-        operatorController
-                .rightBumper()
-                .onTrue(
-                        Commands.runOnce(
-                                () -> {
-                                    double next = Math.min(kRPMFudgeRPM.get() + 50, 200);
-                                    kRPMFudgeRPM.set(next);
-                                    Logger.recordOutput("ShooterTelemetry/rpmFudgeRPM", next);
-                                }));
-
-        operatorController
-                .leftBumper()
-                .onTrue(
-                        Commands.runOnce(
-                                () -> {
-                                    double next = Math.max(kRPMFudgeRPM.get() - 50, -200);
-                                    kRPMFudgeRPM.set(next);
-                                    Logger.recordOutput("ShooterTelemetry/rpmFudgeRPM", next);
-                                }));
+        // The defence LEDs follow X held while demo mode is off, so toggling demo mode during a hold
+        // starts or stops the strobe at once and never leaves it stuck.
+        Trigger defenceButton = driverController.x().and(() -> !DemoMode.isEnabled());
+        defenceButton.onTrue(ledSubsystem.setDefenceModeLEDCommand(() -> true));
+        defenceButton.onFalse(ledSubsystem.setDefenceModeLEDCommand(() -> false));
 
         // ── Shift-end rumble ────────────────────────────────────────────
         // Pulse rumble once per second in the last 5s of each hub shift —
@@ -495,7 +477,7 @@ public class RobotContainer {
         // ── Driver: intake ──────────────────────────────────────────────
 
         // Left trigger: hold to intake (deploy arm + run rollers).
-        driverController.leftTrigger().whileTrue(intakeSystem.dutyCycleIntake());
+        driverController.leftTrigger().whileTrue(intakeSystem.runIntake());
 
         // D-pad down: snap turret to max travel limit (130°) for verifying
         // asymmetric range. Releases fall back to Turret_DefaultStow (0°).
@@ -516,8 +498,8 @@ public class RobotContainer {
         // On release, reset state and redeploy so intake resumes immediately.
         driverController
                 .a()
-                .whileTrue(intakeSystem.dutyCycleAgitate())
-                .onFalse(intakeSystem.dutyCycleDeploy());
+                .whileTrue(intakeSystem.runAgitate())
+                .onFalse(intakeSystem.runDeploy());
 
         // B button: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
@@ -529,10 +511,10 @@ public class RobotContainer {
         // ── Operator: intake ───────────────────────────────────────────
 
         // Right trigger: hold to intake (deploy arm + run rollers).
-        operatorController.rightTrigger().whileTrue(intakeSystem.dutyCycleIntake());
+        operatorController.rightTrigger().whileTrue(intakeSystem.runIntake());
 
         // Left trigger: hold to reverse intake (eject balls).
-        operatorController.leftTrigger().whileTrue(intakeSystem.dutyCycleEject());
+        operatorController.leftTrigger().whileTrue(intakeSystem.runEject());
 
         // ── Driver: shoot-mode toggle ───────────────────────────────────
 

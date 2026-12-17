@@ -26,6 +26,8 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.constants.Constants;
 import frc.robot.constants.Constants.RobotType;
 import frc.robot.util.BatteryLogger;
+import frc.robot.util.CanDiagnostics;
+import frc.robot.util.DemoMode;
 import frc.robot.util.Elastic;
 import frc.robot.util.Elastic.Notification;
 import frc.robot.util.Elastic.NotificationLevel;
@@ -57,6 +59,7 @@ public class Robot extends LoggedRobot {
     private RobotContainer robotContainer;
     // Low battery thresholds moved to Constants.RobotSafetyConstants
     private final Timer disabledTimer = new Timer();
+    private final CanDiagnostics canDiagnostics = new CanDiagnostics();
     private final Alert lowBatteryAlert =
             new Alert(
                     "Battery voltage is very low, turn off the robot or replace the battery to avoid damage.",
@@ -189,6 +192,10 @@ public class Robot extends LoggedRobot {
         // Aggregate fixed device draws and publish cumulative energy telemetry.
         batteryLogger.periodicAfterScheduler();
 
+        // CAN bus and power-rail health (logging and alerts only).
+        canDiagnostics.periodic();
+        DemoMode.periodic();
+
         // ── HubShift telemetry ────────────────────────────────────────────────
         // Official shift — for logging/replay only.
         var officialShift = HubShiftUtil.getOfficialShiftInfo();
@@ -232,6 +239,8 @@ public class Robot extends LoggedRobot {
     @Override
     public void disabledInit() {
         disabledTimer.restart();
+        // Demo safety: the shooter must be re-armed after every disable.
+        DemoMode.onDisable();
         Elastic.selectTab("Disabled");
     }
 

@@ -42,6 +42,7 @@ public class VisionIOPhotonVision implements VisionIO {
         // Read new camera observations
         Set<Short> tagIds = new HashSet<>();
         List<PoseObservation> poseObservations = new ArrayList<>();
+        List<TagObservation> tagObservations = new ArrayList<>();
         for (PhotonPipelineResult result : camera.getAllUnreadResults()) {
             // Update latest target observation
             if (result.hasTargets()) {
@@ -51,6 +52,15 @@ public class VisionIOPhotonVision implements VisionIO {
                                 Rotation2d.fromDegrees(result.getBestTarget().getPitch()));
             } else {
                 inputs.latestTargetObservation = new TargetObservation(Rotation2d.kZero, Rotation2d.kZero);
+            }
+
+            // Record every tag sighting robot-relative (used by the demo tag target)
+            for (var target : result.targets) {
+                tagObservations.add(
+                        new TagObservation(
+                                target.fiducialId,
+                                result.getTimestampSeconds(),
+                                robotToCamera.plus(target.bestCameraToTarget)));
             }
 
             // Add pose observation
@@ -115,6 +125,8 @@ public class VisionIOPhotonVision implements VisionIO {
         for (int i = 0; i < poseObservations.size(); i++) {
             inputs.poseObservations[i] = poseObservations.get(i);
         }
+
+        inputs.tagObservations = tagObservations.toArray(new TagObservation[0]);
 
         // Save tag IDs to inputs objects
         inputs.tagIds = new int[tagIds.size()];

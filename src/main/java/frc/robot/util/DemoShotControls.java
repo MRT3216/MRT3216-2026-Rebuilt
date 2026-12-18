@@ -135,6 +135,16 @@ public class DemoShotControls {
                                 .finallyDo(() -> aimRunning = false));
     }
 
+    /**
+     * The inputs that change what a manual shot would do or start a routine: any D-pad direction
+     * (routines) and the right stick click (preset select). An RB press in the same update as one of
+     * them is refused, so a shot never fires with a preset that is being changed.
+     */
+    public static BooleanSupplier presetInputs(
+            edu.wpi.first.wpilibj2.command.button.CommandXboxController pad) {
+        return () -> pad.getHID().getPOV() != -1 || pad.getHID().getRightStickButton();
+    }
+
     /** True while the drivetrain should turn toward the tag: a tag shot or the LT aim is running. */
     public boolean isAimActive() {
         return tagShotRunning || aimRunning;

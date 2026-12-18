@@ -135,4 +135,16 @@ class ManualShotPresetsTest {
             ManualShotPresets.setCommissionedForTest(null);
         }
     }
+
+    @Test
+    void rightStickCycleStepsShortMediumFarAndWraps() {
+        assertEquals(Preset.MEDIUM, ManualShotPresets.next(Preset.SHORT));
+        assertEquals(Preset.FAR, ManualShotPresets.next(Preset.MEDIUM));
+        assertEquals(Preset.SHORT, ManualShotPresets.next(Preset.FAR));
+        ManualShotPresets.onDisable();
+        assertEquals(Preset.MEDIUM, ManualShotPresets.cycle());
+        assertEquals(Preset.FAR, ManualShotPresets.cycle());
+        assertEquals(Preset.SHORT, ManualShotPresets.cycle());
+        assertEquals(Preset.SHORT, ManualShotPresets.selected());
+    }
 }

@@ -131,6 +131,44 @@ public final class ManualShotPresets {
         Logger.recordOutput("Demo/Preset/Selected", preset.name());
     }
 
+    /** The preset after {@code preset} in the cycle SHORT, MEDIUM, FAR, SHORT (pure, for tests). */
+    public static Preset next(Preset preset) {
+        return switch (preset) {
+            case SHORT -> Preset.MEDIUM;
+            case MEDIUM -> Preset.FAR;
+            case FAR -> Preset.SHORT;
+        };
+    }
+
+    /** Right stick click: step to the next preset and return it. */
+    public static Preset cycle() {
+        select(next(selected));
+        return selected;
+    }
+
+    /** Length of one rumble tick and of the gap between ticks, in seconds. */
+    static final double kTickSec = 0.08;
+
+    /**
+     * Rumble confirmation for a preset: one tick for SHORT, two for MEDIUM, three for FAR, as
+     * on/off segments for {@code RumbleFeedback.request}.
+     */
+    public static double[] rumblePattern(Preset preset) {
+        int ticks = preset.ordinal() + 1;
+        double[] pattern = new double[ticks * 2 - 1];
+        java.util.Arrays.fill(pattern, kTickSec);
+        return pattern;
+    }
+
+    /** Bind the preset button: each press steps the preset and plays its tick pattern. */
+    public static void bindCycle(
+            edu.wpi.first.wpilibj2.command.button.Trigger button,
+            java.util.function.Consumer<double[]> rumble) {
+        button.onTrue(
+                edu.wpi.first.wpilibj2.command.Commands.runOnce(
+                        () -> rumble.accept(rumblePattern(cycle()))));
+    }
+
     /** Back to the gentlest preset on every disable. */
     public static void onDisable() {
         select(Preset.SHORT);

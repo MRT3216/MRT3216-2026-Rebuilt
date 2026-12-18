@@ -65,6 +65,8 @@ class DemoShotControlsTest {
         sim.setRightTriggerAxis(0.0);
         sim.setLeftTriggerAxis(0.0);
         sim.setRightBumperButton(false);
+        sim.setRightStickButton(false);
+        sim.setPOV(-1);
         sim.setBButton(false);
         sim.setBackButton(false);
         sim.notifyNewData();
@@ -94,7 +96,7 @@ class DemoShotControlsTest {
                         () -> armToggles++,
                         tagShot.command,
                         tagAim.command,
-                        () -> presetButton,
+                        () -> presetButton || DemoShotControls.presetInputs(pad).getAsBoolean(),
                         () -> {
                             manualStartCalls++;
                             return manualAllowed;
@@ -109,6 +111,8 @@ class DemoShotControlsTest {
         sim.setRightTriggerAxis(0.0);
         sim.setLeftTriggerAxis(0.0);
         sim.setRightBumperButton(false);
+        sim.setRightStickButton(false);
+        sim.setPOV(-1);
         sim.setBButton(false);
         sim.setBackButton(false);
         CommandScheduler.getInstance().cancelAll();
@@ -477,5 +481,37 @@ class DemoShotControlsTest {
         assertEquals(1, manualShot.starts);
         sim.setRightBumperButton(false);
         step();
+    }
+
+    @Test
+    void rbPressedWithTheRightStickClickInTheSameUpdateStartsNothing() {
+        sim.setRightStickButton(true);
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(0, manualStartCalls);
+        assertEquals(0, manualShot.starts);
+        sim.setRightStickButton(false);
+        sim.setRightBumperButton(false);
+        step();
+        // A plain RB press still starts the shot.
+        sim.setRightBumperButton(true);
+        step();
+        assertEquals(1, manualShot.starts);
+        sim.setRightBumperButton(false);
+        step();
+    }
+
+    @Test
+    void rbPressedWithAnyDpadDirectionInTheSameUpdateStartsNothing() {
+        for (int pov : new int[] {0, 90, 180, 270}) {
+            sim.setPOV(pov);
+            sim.setRightBumperButton(true);
+            step();
+            assertEquals(0, manualStartCalls, "pov " + pov);
+            assertEquals(0, manualShot.starts, "pov " + pov);
+            sim.setPOV(-1);
+            sim.setRightBumperButton(false);
+            step();
+        }
     }
 }

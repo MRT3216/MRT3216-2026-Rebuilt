@@ -9,6 +9,7 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation3d;
+import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.vision.VisionIO.PoseObservation;
 import frc.robot.subsystems.vision.VisionIO.PoseObservationType;
@@ -41,7 +42,7 @@ class VisionPoseFusionTest {
                             new TagObservation[] {
                                 new TagObservation(
                                         1,
-                                        0.0,
+                                        Timer.getFPGATimestamp(),
                                         new Transform3d(new Translation3d(2.0, 0.0, 0.3), Rotation3d.kZero))
                             };
                 }
@@ -91,5 +92,58 @@ class VisionPoseFusionTest {
         fusionOn = true;
         vision.periodic();
         assertEquals(1, poseUpdates);
+    }
+
+    @Test
+    void aFrameCapturedTooLongAgoDoesNotCountAsASighting() {
+        assertTrue(HAL.initialize(500, 0));
+        VisionIO old =
+                new VisionIO() {
+                    @Override
+                    public void updateInputs(VisionIOInputs inputs) {
+                        inputs.connected = true;
+                        inputs.tagObservations =
+                                new TagObservation[] {
+                                    new TagObservation(
+                                            1,
+                                            Timer.getFPGATimestamp() - 1.0,
+                                            new Transform3d(new Translation3d(2.0, 0.0, 0.3), Rotation3d.kZero))
+                                };
+                    }
+                };
+        Vision vision = new Vision((pose, time, stdDevs) -> {}, old);
+        TagTargetTracker tracker = new TagTargetTracker(Pose2d::new);
+        vision.setTagTracker(tracker);
+        vision.periodic();
+        assertTrue(!tracker.hasTarget());
+        assertTrue(!tracker.seenWithin(5.0));
+    }
+
+    @Test
+    void aSightingIsProjectedWithThePoseAtCaptureTime() {
+        assertTrue(HAL.initialize(500, 0));
+        // Now the robot is at x = 10, but when the frame was captured it was at the origin.
+        VisionIO io =
+                new VisionIO() {
+                    @Override
+                    public void updateInputs(VisionIOInputs inputs) {
+                        inputs.connected = true;
+                        inputs.tagObservations =
+                                new TagObservation[] {
+                                    new TagObservation(
+                                            1,
+                                            Timer.getFPGATimestamp() - 0.1,
+                                            new Transform3d(new Translation3d(2.0, 0.0, 0.3), Rotation3d.kZero))
+                                };
+                    }
+                };
+        Vision vision = new Vision((pose, time, stdDevs) -> {}, io);
+        TagTargetTracker tracker =
+                new TagTargetTracker(() -> new Pose2d(10.0, 0.0, edu.wpi.first.math.geometry.Rotation2d.kZero),
+                        t -> java.util.Optional.of(new Pose2d()));
+        vision.setTagTracker(tracker);
+        vision.periodic();
+        assertTrue(tracker.hasTarget());
+        assertEquals(2.0, tracker.getTarget().orElseThrow().getX(), 1e-9);
     }
 }

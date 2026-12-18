@@ -16,7 +16,8 @@ class DemoRoutineMathTest {
         assertEquals(Math.PI, DemoRoutineMath.wrap(Math.PI), EPS);
         assertEquals(Math.PI, DemoRoutineMath.wrap(-Math.PI), EPS);
         assertEquals(0.5, DemoRoutineMath.wrap(0.5 + 4 * Math.PI), EPS);
-        assertEquals(0.0, DemoRoutineMath.wrap(Double.NaN), EPS);
+        assertTrue(Double.isNaN(DemoRoutineMath.wrap(Double.NaN)));
+        assertTrue(Double.isNaN(DemoRoutineMath.wrap(Double.POSITIVE_INFINITY)));
     }
 
     @Test

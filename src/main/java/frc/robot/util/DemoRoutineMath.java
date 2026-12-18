@@ -21,9 +21,9 @@ public final class DemoRoutineMath {
 
     // ── Heading ─────────────────────────────────────────────────────────
 
-    /** Wrap an angle to (-pi, pi]. */
+    /** Wrap an angle to (-pi, pi]. A non-finite angle stays NaN, so it never passes for "aligned". */
     public static double wrap(double radians) {
-        if (!Double.isFinite(radians)) return 0.0;
+        if (!Double.isFinite(radians)) return Double.NaN;
         double a = Math.IEEEremainder(radians, 2.0 * Math.PI);
         return a <= -Math.PI ? a + 2.0 * Math.PI : a;
     }

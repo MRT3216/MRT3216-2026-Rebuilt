@@ -334,6 +334,11 @@ public class Drive extends SubsystemBase {
         return poseEstimator.getEstimatedPosition();
     }
 
+    /** The estimated pose at a past timestamp (FPGA seconds), if the estimator still has it. */
+    public java.util.Optional<Pose2d> getPoseAt(double timestampSeconds) {
+        return poseEstimator.sampleAt(timestampSeconds);
+    }
+
     /** Returns the current odometry rotation. */
     public Rotation2d getRotation() {
         return getPose().getRotation();

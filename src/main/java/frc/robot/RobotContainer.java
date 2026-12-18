@@ -210,7 +210,7 @@ public class RobotContainer {
         }
 
         // Demo target: lock onto one chosen AprilTag (Demo/TargetTagId on the dashboard).
-        tagTarget = new TagTargetTracker(drive::getPose);
+        tagTarget = new TagTargetTracker(drive::getPose, drive::getPoseAt);
         vision.setTagTracker(tagTarget);
         // In demo mode the demo tag is not where the field layout puts that ID, so its pose estimates
         // would drag the robot's pose and heading. The routines and tracker need only odometry.
@@ -407,8 +407,9 @@ public class RobotContainer {
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),
-                        // RB is refused while any D-pad direction is pressed in the same update.
-                        () -> driverController.getHID().getPOV() != -1,
+                        // RB is refused while a D-pad direction or the preset button (right stick click) is pressed in
+                        // the same update.
+                        DemoShotControls.presetInputs(driverController),
                         // RB press: validate and snapshot the selected preset in one step. A refused
                         // press (uncommissioned, bad value) schedules nothing and moves nothing.
                         () -> {
@@ -431,7 +432,12 @@ public class RobotContainer {
                                         () -> RPM.of(shot[2]),
                                         0.5));
         // LEDs and rumble follow the commands that are actually running.
-        Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
+        // A firing routine counts as a running shot (not its seek or aim-only phases).
+        Trigger tagShot =
+                new Trigger(
+                        () ->
+                                shotControls.isTagShotRunning()
+                                        || (demoRoutines != null && demoRoutines.isShooting()));
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);
 
         // Right stick click: step the manual preset SHORT, MEDIUM, FAR, SHORT. The rumble ticks
@@ -499,30 +505,14 @@ public class RobotContainer {
                                         3,
                                         ShootingLookupTable.Mode.HUB,
                                         () -> currentShootMode));
-        // Routines run only with demo mode on and the shooter armed (never ungated), and a press
-        // while B is held does nothing.
-        java.util.function.BooleanSupplier routineBlocked =
-                () -> driverController.b().getAsBoolean() || !demoRoutines.canStart();
-        HoldUnlessBlocked.bind(
+        // Routines run only in enabled teleop with demo mode on and the shooter armed (never
+        // ungated); a press while B is held does nothing; release stops it.
+        demoRoutines.bindDpad(
                 driverController.povUp(),
-                routineBlocked,
-                demoRoutines.build(DemoRoutines.Routine.ORBIT),
-                null);
-        HoldUnlessBlocked.bind(
                 driverController.povDown(),
-                routineBlocked,
-                demoRoutines.build(DemoRoutines.Routine.STEP_BACK),
-                null);
-        HoldUnlessBlocked.bind(
                 driverController.povLeft(),
-                routineBlocked,
-                demoRoutines.build(DemoRoutines.Routine.SEEK_AND_VOLLEY),
-                null);
-        HoldUnlessBlocked.bind(
                 driverController.povRight(),
-                routineBlocked,
-                demoRoutines.build(DemoRoutines.Routine.PIROUETTE),
-                null);
+                () -> driverController.b().getAsBoolean());
 
         // B: safe-stop. Disarms, stops the flywheel, kicker, spindexer and intake, and cancels any shot.
         driverController

@@ -4,6 +4,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -14,6 +15,7 @@ import frc.robot.util.DemoMode;
 import frc.robot.util.DemoRoutineMath;
 import frc.robot.util.DemoRoutineMath.OrbitSweep;
 import frc.robot.util.DemoRoutineMath.Velocity;
+import frc.robot.util.HoldUnlessBlocked;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
@@ -91,10 +93,14 @@ public final class DemoRoutines {
     public static final double kMaxAccelMps2 = 1.5;
     /** The routine stops if the robot center is farther than this from where it started. */
     public static final double kLeashMeters = 2.0;
-    /** Orbit and step-back only start this close to or far from the can (bounds their travel). */
-    public static final double kMinStartDistance = 1.0;
+    /**
+     * Orbit and step-back only start between these distances from the can. With the orbit sweep and
+     * station list below, the worst-case travel from the start stays under {@link #kLeashMeters}
+     * (checked in the tests).
+     */
+    public static final double kMinStartDistance = 1.25;
 
-    public static final double kMaxStartDistance = 3.25;
+    public static final double kMaxStartDistance = 3.0;
 
     // ── Heading ─────────────────────────────────────────────────────────
     static final double kHeadingKp = 3.0;
@@ -119,10 +125,11 @@ public final class DemoRoutines {
     // ── Orbit ───────────────────────────────────────────────────────────
     static final double kOrbitMinRadius = 1.5;
     static final double kOrbitMaxRadius = 2.5;
-    static final double kOrbitRadiusToleranceM = 0.15;
+    /** The orbit radius is held this far inside the band edges so arriving within tolerance is in it. */
+    static final double kOrbitBandMarginM = 0.1;
     static final double kOrbitApproachTimeoutSec = 3.0;
     static final double kOrbitSpeedMps = 0.6;
-    static final double kOrbitSweepRad = Math.toRadians(40.0);
+    static final double kOrbitSweepRad = Math.toRadians(30.0);
     static final double kOrbitRadialKp = 1.0;
     static final double kOrbitMaxRadialMps = 0.3;
     static final double kOrbitTimeoutSec = 30.0;
@@ -152,8 +159,12 @@ public final class DemoRoutines {
     private final BooleanSupplier allowed;
     private final DoubleSupplier speedScalar;
 
+    /** Shot commands of the routines that are running right now. */
+    private int shotsRunning = 0;
     /** The routine command that is running, or null. */
     private Command active = null;
+
+    private Routine activeRoutine = null;
     /** True once the running routine has locked on and started its body. */
     private boolean bodyStarted = false;
     /** Set by a failed lock-on, approach or station; the stop trigger then ends the routine. */
@@ -212,13 +223,52 @@ public final class DemoRoutines {
                 tag,
                 shot,
                 aim,
-                () -> DemoMode.isEnabled() && DemoMode.isShooterArmed(),
+                () ->
+                        productionAllowed(
+                                DemoMode.isEnabled(),
+                                DemoMode.isShooterArmed(),
+                                DriverStation.isTeleopEnabled()),
                 DemoMode::speedScalar);
+    }
+
+    /** Routines run only in enabled teleop, with demo mode on and the shooter armed (pure). */
+    static boolean productionAllowed(boolean demoOn, boolean armed, boolean teleopEnabled) {
+        return demoOn && armed && teleopEnabled;
+    }
+
+    /**
+     * Bind the four D-pad arrows: Up = orbit, Down = step-back, Left = seek and volley, Right =
+     * pirouette. Each starts only on a fresh press while {@code blocked} is false and {@link
+     * #canStart()}, runs while held, and a release stops it.
+     *
+     * @param blocked true while the safe-stop (B) is held
+     */
+    public void bindDpad(Trigger up, Trigger down, Trigger left, Trigger right, BooleanSupplier blocked) {
+        BooleanSupplier cannot = () -> blocked.getAsBoolean() || !canStart();
+        HoldUnlessBlocked.bind(up, cannot, build(Routine.ORBIT), null);
+        HoldUnlessBlocked.bind(down, cannot, build(Routine.STEP_BACK), null);
+        HoldUnlessBlocked.bind(left, cannot, build(Routine.SEEK_AND_VOLLEY), null);
+        HoldUnlessBlocked.bind(right, cannot, build(Routine.PIROUETTE), null);
+    }
+
+    /** True only while a routine's shot command is actually running (for the LEDs and rumble). */
+    public boolean isShooting() {
+        return shotsRunning > 0;
+    }
+
+    /** A fresh shot command that also reports when it runs. */
+    private Command shotCommand() {
+        return shot.get().beforeStarting(() -> shotsRunning++).finallyDo(() -> shotsRunning--);
     }
 
     /** True while a routine is running (vision pose fusion stays off then). */
     public boolean isRunning() {
         return active != null;
+    }
+
+    /** The routine that is running now, or null. */
+    public Routine runningRoutine() {
+        return activeRoutine;
     }
 
     /** May a routine start now? (The button also needs B up.) */
@@ -240,7 +290,11 @@ public final class DemoRoutines {
         self[0] =
                 Commands.runOnce(
                                 () -> {
+                                    // Take over the drive with a stop, so a joystick setpoint left
+                                    // by the interrupted default command is not held above the caps.
+                                    drive.runVelocity(new ChassisSpeeds());
                                     active = self[0];
+                                    activeRoutine = routine;
                                     bodyStarted = false;
                                     abortReason = null;
                                     start = drive.getPose().getTranslation();
@@ -248,12 +302,22 @@ public final class DemoRoutines {
                                     Logger.recordOutput("Demo/Routine/Running", routine.label);
                                     Logger.recordOutput("Demo/Routine/AbortReason", "");
                                 })
-                        .andThen(seekAndFace())
                         .andThen(
                                 Commands.either(
-                                        Commands.runOnce(() -> bodyStarted = true).andThen(body),
-                                        abort("no lock-on (tag not fresh or not facing the can)"),
-                                        () -> lockedOn() && (!needsStartWindow || inStartWindow())))
+                                        seekAndFace()
+                                                .andThen(
+                                                        Commands.either(
+                                                                Commands.runOnce(() -> bodyStarted = true)
+                                                                        .andThen(body),
+                                                                abort(
+                                                                        "no lock-on (tag not fresh or not facing"
+                                                                                + " the can)"),
+                                                                () ->
+                                                                        lockedOn()
+                                                                                && (!needsStartWindow
+                                                                                        || inStartWindow()))),
+                                        abort("pose is not finite"),
+                                        this::poseFinite))
                         // Backup for the stop trigger.
                         .until(this::shouldStop)
                         .finallyDo(
@@ -261,6 +325,7 @@ public final class DemoRoutines {
                                     drive.runVelocity(new ChassisSpeeds());
                                     lastLinear = Translation2d.kZero;
                                     active = null;
+                                    activeRoutine = null;
                                     bodyStarted = false;
                                     Logger.recordOutput("Demo/Routine/Running", "none");
                                 })
@@ -268,9 +333,17 @@ public final class DemoRoutines {
         return self[0];
     }
 
+    private boolean poseFinite() {
+        Pose2d p = drive.getPose();
+        return Double.isFinite(p.getX())
+                && Double.isFinite(p.getY())
+                && Double.isFinite(p.getRotation().getRadians());
+    }
+
     /** Any reason the running routine must stop now. */
     boolean shouldStop() {
         if (abortReason != null) return true;
+        if (!poseFinite()) return true;
         if (!allowed.getAsBoolean()) return true;
         Translation2d p = drive.getPose().getTranslation();
         if (!DemoRoutineMath.withinLeash(p.getX(), p.getY(), start.getX(), start.getY(), kLeashMeters)) {
@@ -307,13 +380,21 @@ public final class DemoRoutines {
                 Commands.run(() -> output(new Velocity(0.0, 0.0, faceOmega())), driveRequirement)
                         .until(() -> Math.abs(faceError()) <= kFacingToleranceRad)
                         .withTimeout(kFaceTimeoutSec);
-        return seek.andThen(face);
+        // The face step starts only if the seek found the tag; a seek that timed out ends the
+        // routine, so a sighting after the deadline never leads into a shot.
+        return seek.andThen(
+                Commands.either(
+                        face,
+                        abort("seek timed out without the tag"),
+                        () -> tag.hasTarget() && inView()));
     }
 
     /** Locked on: a fresh sighting and the front facing the can. */
     boolean lockedOn() {
-        return tag.hasTarget()
-                && tag.seenWithin(kLockFreshSec)
+        if (!poseFinite() || !tag.hasTarget() || !tag.seenWithin(kLockFreshSec)) return false;
+        Translation2d t = target();
+        return Double.isFinite(t.getX())
+                && Double.isFinite(t.getY())
                 && Math.abs(faceError()) <= kFacingToleranceRad;
     }
 
@@ -328,7 +409,7 @@ public final class DemoRoutines {
     }
 
     private Command volley() {
-        return Commands.deadline(Commands.waitSeconds(kVolleySec), holdFacing(), shot.get());
+        return Commands.deadline(Commands.waitSeconds(kVolleySec), holdFacing(), shotCommand());
     }
 
     /** Drive along the line to the can until {@code distance} away (or timeout), facing it. */
@@ -359,6 +440,12 @@ public final class DemoRoutines {
         return DemoRoutineMath.atDistance(r.getX(), r.getY(), t.getX(), t.getY(), distance, tolerance);
     }
 
+    /** The robot is inside the documented 1.5-2.5 m band (the real edges, no tolerance). */
+    private boolean inOrbitBand() {
+        double d = distanceToCan();
+        return Double.isFinite(d) && d >= kOrbitMinRadius && d <= kOrbitMaxRadius;
+    }
+
     private Command orbit() {
         OrbitSweep[] sweep = new OrbitSweep[1];
         double[] radius = new double[1];
@@ -366,7 +453,10 @@ public final class DemoRoutines {
                 Commands.runOnce(
                         () ->
                                 radius[0] =
-                                        Math.max(kOrbitMinRadius, Math.min(kOrbitMaxRadius, distanceToCan())));
+                                        Math.max(
+                                                kOrbitMinRadius + kOrbitBandMarginM,
+                                                Math.min(
+                                                        kOrbitMaxRadius - kOrbitBandMarginM, distanceToCan())));
         // Onto the band first, aiming only; the arc and the shot start only once there.
         Command approach =
                 Commands.deadline(
@@ -406,13 +496,13 @@ public final class DemoRoutines {
                                             output(new Velocity(v.vx(), v.vy(), faceOmega()));
                                         }));
         arc.addRequirements(driveRequirement);
-        Command orbitAndShoot = Commands.parallel(arc, shot.get()).withTimeout(kOrbitTimeoutSec);
+        Command orbitAndShoot = Commands.parallel(arc, shotCommand()).withTimeout(kOrbitTimeoutSec);
         return setUp.andThen(approach)
                 .andThen(
                         Commands.either(
                                 orbitAndShoot,
                                 abort("orbit: did not reach the radius band"),
-                                () -> atDistance(radius[0], kOrbitRadiusToleranceM)));
+                                this::inOrbitBand));
     }
 
     private Command stepBack() {
@@ -423,7 +513,7 @@ public final class DemoRoutines {
                             .andThen(
                                     Commands.either(
                                             Commands.deadline(
-                                                    Commands.waitSeconds(kStationShotSec), holdFacing(), shot.get()),
+                                                    Commands.waitSeconds(kStationShotSec), holdFacing(), shotCommand()),
                                             abort("step-back: did not reach " + d + " m"),
                                             () -> atDistance(d, kStationToleranceM)));
             // A station after an abort starts nothing.
@@ -461,7 +551,7 @@ public final class DemoRoutines {
                                                                     err, kHeadingKp, kMaxOmegaRadPerSec)));
                                         }));
         sway.addRequirements(driveRequirement);
-        return Commands.deadline(Commands.waitSeconds(kPirouetteSec), sway, shot.get());
+        return Commands.deadline(Commands.waitSeconds(kPirouetteSec), sway, shotCommand());
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
@@ -498,7 +588,7 @@ public final class DemoRoutines {
 
     /** Apply every limit and send the field-relative request to the drive. */
     private void output(Velocity request) {
-        if (shouldStop()) {
+        if (shouldStop() || !poseFinite()) {
             // Belt and braces: the stop trigger normally cancels the routine before this runs.
             lastLinear = Translation2d.kZero;
             drive.runVelocity(new ChassisSpeeds());

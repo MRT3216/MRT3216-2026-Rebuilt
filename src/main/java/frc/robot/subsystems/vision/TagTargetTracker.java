@@ -6,6 +6,7 @@ import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.subsystems.vision.VisionIO.TagObservation;
 import java.util.Optional;
+import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkNumber;
@@ -27,6 +28,8 @@ public class TagTargetTracker {
     private static final double kHoldSeconds = 10.0;
     /** Blend factor per accepted sighting (1.0 = no filtering). */
     private static final double kFilterAlpha = 0.25;
+    /** Ignore frames captured longer ago than this (a delayed frame says where the tag WAS). */
+    static final double kMaxFrameAgeSeconds = 0.3;
     /** A sighting this far from the held point restarts the filter instead of blending. */
     private static final double kJumpResetMeters = 0.75;
 
@@ -36,11 +39,24 @@ public class TagTargetTracker {
             new LoggedNetworkNumber("Demo/OpeningAboveTagMeters", 0.5);
 
     private final Supplier<Pose2d> robotPose;
+    /** The robot pose at a camera capture time, if the drivetrain can give it. */
+    private final DoubleFunction<Optional<Pose2d>> poseAt;
+
     private Translation3d tagPoint = null;
     private double lastSeenSeconds = Double.NEGATIVE_INFINITY;
 
     public TagTargetTracker(Supplier<Pose2d> robotPose) {
+        this(robotPose, t -> Optional.empty());
+    }
+
+    /**
+     * @param robotPose the robot pose now
+     * @param poseAt the robot pose at a capture timestamp (FPGA seconds), used to project a sighting
+     *     to the field with the pose the robot had when the frame was taken
+     */
+    public TagTargetTracker(Supplier<Pose2d> robotPose, DoubleFunction<Optional<Pose2d>> poseAt) {
         this.robotPose = robotPose;
+        this.poseAt = poseAt;
     }
 
     /** Feed this camera's latest tag sightings. Called by {@link Vision} every loop. */
@@ -49,9 +65,22 @@ public class TagTargetTracker {
         for (TagObservation obs : observations) {
             if (obs.id() != wanted) continue;
             if (obs.robotToTag().getTranslation().getNorm() > kMaxRangeMeters) continue;
+            // A frame is as fresh as when it was captured, not when it was processed: a delayed frame
+            // must not count as a fresh sighting, and must not be projected with the pose of now.
+            double captured = obs.timestamp();
+            double age = Timer.getFPGATimestamp() - captured;
+            if (!Double.isFinite(captured) || age > kMaxFrameAgeSeconds || age < -kMaxFrameAgeSeconds) {
+                continue;
+            }
+            Pose2d poseWhenCaptured = poseAt.apply(captured).orElseGet(robotPose);
+            if (!Double.isFinite(poseWhenCaptured.getX())
+                    || !Double.isFinite(poseWhenCaptured.getY())
+                    || !Double.isFinite(poseWhenCaptured.getRotation().getRadians())) {
+                continue;
+            }
 
             Translation3d measured =
-                    new Pose3d(robotPose.get()).transformBy(obs.robotToTag()).getTranslation();
+                    new Pose3d(poseWhenCaptured).transformBy(obs.robotToTag()).getTranslation();
             if (tagPoint == null
                     || !hasTarget()
                     || tagPoint.getDistance(measured) > kJumpResetMeters) {
@@ -59,7 +88,7 @@ public class TagTargetTracker {
             } else {
                 tagPoint = tagPoint.interpolate(measured, kFilterAlpha);
             }
-            lastSeenSeconds = Timer.getFPGATimestamp();
+            lastSeenSeconds = Math.max(lastSeenSeconds, captured);
         }
 
         Logger.recordOutput("DemoTarget/HasTarget", hasTarget());

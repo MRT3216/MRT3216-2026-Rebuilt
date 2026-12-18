@@ -217,8 +217,7 @@ public class RobotContainer {
         NamedCommands.registerCommand(
                 "Aim and Shoot",
                 shooterSystem.aimAndShoot(
-                        () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
+                        drive,
                         () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                         3,
                         ShootingLookupTable.Mode.HUB,
@@ -229,8 +228,7 @@ public class RobotContainer {
         NamedCommands.registerCommand(
                 "Hybrid Aim and Shoot",
                 shooterSystem.aimAndShoot(
-                        () -> drive.getPose(),
-                        () -> drive.getChassisSpeeds(),
+                        drive,
                         () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                         3,
                         ShootingLookupTable.Mode.HUB,
@@ -394,15 +392,13 @@ public class RobotContainer {
                         tagTarget::hasTarget,
                         DemoMode::toggleArmed,
                         shooterSystem.hybridAimAndShoot(
-                                () -> drive.getPose(),
-                                () -> drive.getChassisSpeeds(),
+                                drive,
                                 demoTarget,
                                 3,
                                 ShootingLookupTable.Mode.HUB,
                                 () -> currentShootMode),
                         shooterSystem.hybridAim(
-                                () -> drive.getPose(),
-                                () -> drive.getChassisSpeeds(),
+                                drive,
                                 demoTarget,
                                 3,
                                 ShootingLookupTable.Mode.HUB,
@@ -575,8 +571,7 @@ public class RobotContainer {
                 .rightTrigger()
                 .whileTrue(
                         shooterSystem.hybridAim(
-                                () -> drive.getPose(),
-                                () -> drive.getChassisSpeeds(),
+                                drive,
                                 () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
                                 3,
                                 ShootingLookupTable.Mode.HUB,

@@ -5,6 +5,7 @@ import static edu.wpi.first.units.Units.Radians;
 import static frc.robot.subsystems.shooter.ShooterConstants.TurretConstants.kRobotToTurretTransform;
 
 import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
@@ -67,8 +68,14 @@ public final class HybridTurretUtil {
         // The ball inherits the robot's field-velocity at launch.  To compensate,
         // we shift the virtual aim point AGAINST robot motion so that the ball's
         // inherited drift carries it back onto the true target.
-        double vx = fieldSpeeds.vxMetersPerSecond;
-        double vy = fieldSpeeds.vyMetersPerSecond;
+        // The turret sits off the robot center, so while the robot rotates the turret
+        // (and the ball) also moves at omega x r on top of the chassis velocity.
+        double theta = robotPose.getRotation().getRadians();
+        double ox = kRobotToTurretTransform.getTranslation().getX();
+        double oy = kRobotToTurretTransform.getTranslation().getY();
+        double[] launch = launchVelocity(fieldSpeeds, theta, ox, oy);
+        double vx = launch[0];
+        double vy = launch[1];
         double epsilonM = convergenceEpsilon.in(Meters);
         double prevLeadDistM = leadDistM;
 
@@ -91,7 +98,6 @@ public final class HybridTurretUtil {
         }
 
         // --- Turret azimuth (robot-relative) ------------------------------------
-        double theta = robotPose.getRotation().getRadians();
         Angle azimuth = Radians.of(Math.atan2(predictedY - turretY, predictedX - turretX) - theta);
 
         // --- LUT lookup with clamping -------------------------------------------
@@ -107,6 +113,27 @@ public final class HybridTurretUtil {
 
         return new ShotSolution(
                 clampedDist, azimuth, finalParams.trajectoryAngle(), finalParams.timeOfFlight(), isValid);
+    }
+
+    /**
+     * {@link #computeMovingShot} for measured robot-relative chassis speeds (what {@code
+     * Drive.getChassisSpeeds()} returns). Converts them to the field frame with the pose's heading
+     * first. Every shooting command goes through this, so callers can't pass the wrong frame.
+     */
+    public static ShotSolution computeMovingShotFromRobotSpeeds(
+            Pose2d robotPose,
+            ChassisSpeeds robotRelativeSpeeds,
+            Translation3d target,
+            int iterations,
+            Distance convergenceEpsilon,
+            ShootingLookupTable table) {
+        return computeMovingShot(
+                robotPose,
+                fieldRelativeSpeeds(robotRelativeSpeeds, robotPose.getRotation()),
+                target,
+                iterations,
+                convergenceEpsilon,
+                table);
     }
 
     /**
@@ -146,6 +173,40 @@ public final class HybridTurretUtil {
 
         return new ShotSolution(
                 clampedDist, azimuth, params.trajectoryAngle(), params.timeOfFlight(), isValid);
+    }
+
+    /**
+     * Converts measured robot-relative chassis speeds (vx = robot forward) to the field frame the
+     * solver needs.
+     *
+     * @param robotRelative chassis speeds in the robot frame
+     * @param heading robot heading on the field
+     * @return the same motion with vx/vy along the field axes
+     */
+    public static ChassisSpeeds fieldRelativeSpeeds(ChassisSpeeds robotRelative, Rotation2d heading) {
+        return ChassisSpeeds.fromRobotRelativeSpeeds(robotRelative, heading);
+    }
+
+    /**
+     * Field-frame velocity of the turret (the ball's launch point): chassis velocity plus the
+     * {@code omega x r} term from the robot spinning about its center.
+     *
+     * @param fieldSpeeds field-relative chassis speeds (omega in rad/s, CCW positive)
+     * @param headingRad robot heading in radians
+     * @param offsetX robot-to-turret X offset in meters (robot frame)
+     * @param offsetY robot-to-turret Y offset in meters (robot frame)
+     * @return {vx, vy} in m/s, field frame
+     */
+    public static double[] launchVelocity(
+            ChassisSpeeds fieldSpeeds, double headingRad, double offsetX, double offsetY) {
+        // Robot-to-turret offset expressed in the field frame.
+        double rx = offsetX * Math.cos(headingRad) - offsetY * Math.sin(headingRad);
+        double ry = offsetX * Math.sin(headingRad) + offsetY * Math.cos(headingRad);
+        double omega = fieldSpeeds.omegaRadiansPerSecond;
+        // v_turret = v_robot + omega x r  (2-D cross product: (-omega*ry, omega*rx)).
+        return new double[] {
+            fieldSpeeds.vxMetersPerSecond - omega * ry, fieldSpeeds.vyMetersPerSecond + omega * rx
+        };
     }
 
     /**

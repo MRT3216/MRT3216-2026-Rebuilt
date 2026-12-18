@@ -235,6 +235,7 @@ public final class DemoMode {
     public static void onDisable() {
         setArmed(false);
         speedMode = SpeedMode.NORMAL;
+        ManualShotPresets.onDisable();
         Logger.recordOutput("Demo/SpeedMode", speedMode.name());
     }
 

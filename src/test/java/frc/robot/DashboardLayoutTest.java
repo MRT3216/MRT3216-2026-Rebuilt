@@ -8,9 +8,11 @@ import frc.robot.DashboardLayout.Tile;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Checks the Elastic layout file on its own. {@link DashboardRobotTest} checks that the robot
+ * Checks the Elastic layout files on their own. {@link DashboardRobotTest} checks that the robot
  * really publishes what each tile shows.
  */
 class DashboardLayoutTest {
@@ -19,16 +21,31 @@ class DashboardLayoutTest {
 
     private static final double kMaxHeight = 640;
 
-    @Test
-    void hasTheSixTabs() throws IOException {
-        assertEquals(
-                List.of("Before match", "Drive", "Pit check", "Turret", "Intake", "Shooter"),
-                DashboardLayout.tiles().stream().map(Tile::tab).distinct().toList());
+    private static List<String> tabs(String file) throws IOException {
+        return DashboardLayout.tiles(file).stream().map(Tile::tab).distinct().toList();
     }
 
     @Test
-    void tilesFitTheScreenAndDoNotOverlap() throws IOException {
-        List<Tile> tiles = DashboardLayout.tiles();
+    void hasTheRightTabs() throws IOException {
+        assertEquals(
+                List.of("Before match", "Drive", "Pit check", "Turret", "Intake", "Shooter"),
+                tabs(DashboardLayout.MATCH));
+        assertEquals(List.of("Demo", "Demo setup", "Pit check"), tabs(DashboardLayout.DEMO));
+    }
+
+    @Test
+    void demoLayoutHasNothingThatOnlyMattersInAMatch() throws IOException {
+        for (Tile tile : DashboardLayout.tiles(DashboardLayout.DEMO)) {
+            assertFalse(
+                    tile.topic().matches(".*(HubShift|MatchTime|FMS|Alliance).*"),
+                    tile.name() + " shows " + tile.topic());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {DashboardLayout.MATCH, DashboardLayout.DEMO})
+    void tilesFitTheScreenAndDoNotOverlap(String file) throws IOException {
+        List<Tile> tiles = DashboardLayout.tiles(file);
         for (int i = 0; i < tiles.size(); i++) {
             Tile tile = tiles.get(i);
             assertTrue(tile.x() >= 0 && tile.x() + tile.width() <= kMaxWidth, tile.name());

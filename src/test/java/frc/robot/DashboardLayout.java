@@ -7,11 +7,15 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reads the Elastic dashboard layout in the deploy folder, for the tests that check it. */
+/** Reads the Elastic dashboard layouts in the deploy folder, for the tests that check them. */
 final class DashboardLayout {
     private DashboardLayout() {}
 
-    private static final File FILE = new File("src/main/deploy/elastic-layout.json");
+    /** For matches, the pit and tuning. */
+    static final String MATCH = "elastic-layout.json";
+
+    /** For demos: no clock, hub shifts or alliance. */
+    static final String DEMO = "elastic-demo-layout.json";
 
     /**
      * One tile. {@code dataType} is empty for tiles that show a whole table (a chooser, the field, a
@@ -40,9 +44,10 @@ final class DashboardLayout {
         }
     }
 
-    static List<Tile> tiles() throws IOException {
+    static List<Tile> tiles(String file) throws IOException {
         List<Tile> tiles = new ArrayList<>();
-        for (JsonNode tab : new ObjectMapper().readTree(FILE).get("tabs")) {
+        JsonNode layout = new ObjectMapper().readTree(new File("src/main/deploy", file));
+        for (JsonNode tab : layout.get("tabs")) {
             for (JsonNode tile : tab.get("grid_layout").get("containers")) {
                 JsonNode properties = tile.get("properties");
                 tiles.add(

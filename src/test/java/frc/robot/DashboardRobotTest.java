@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
+import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.Topic;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
@@ -13,6 +15,8 @@ import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import frc.robot.DashboardLayout.Tile;
 import frc.robot.constants.Constants;
 import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
+import frc.robot.subsystems.vision.TagTargetTracker;
+import frc.robot.subsystems.vision.VisionIO.TagObservation;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -70,6 +74,20 @@ class DashboardRobotTest {
         return "/SmartDashboard/" + group.get(null);
     }
 
+    private static Object field(Object owner, String name) throws ReflectiveOperationException {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+
+    /** What a camera reports when it sees the demo target (tag 1) 2 m in front of the robot. */
+    private static void seeDemoTarget(Robot robot) throws ReflectiveOperationException {
+        TagTargetTracker target =
+                (TagTargetTracker) field(field(robot, "robotContainer"), "tagTarget");
+        Transform3d ahead = new Transform3d(2.0, 0.0, 0.5, Rotation3d.kZero);
+        target.update(new TagObservation[] {new TagObservation(1, 0.0, ahead)});
+    }
+
     private static List<String> missingTopics() throws IOException, ReflectiveOperationException {
         Map<String, String> types = new TreeMap<>();
         types.put(photonAlertsTopic() + "/.type", "string");
@@ -77,7 +95,9 @@ class DashboardRobotTest {
             types.put(topic.getName(), topic.getTypeString());
         }
         List<String> missing = new ArrayList<>();
-        for (Tile tile : DashboardLayout.tiles()) {
+        List<Tile> tiles = new ArrayList<>(DashboardLayout.tiles(DashboardLayout.MATCH));
+        tiles.addAll(DashboardLayout.tiles(DashboardLayout.DEMO));
+        for (Tile tile : tiles) {
             boolean wholeTable = tile.dataType().isEmpty();
             String actual = types.get(tile.topic() + (wholeTable ? "/.type" : ""));
             if (!(wholeTable ? "string" : tile.dataType()).equals(actual)) {
@@ -111,10 +131,17 @@ class DashboardRobotTest {
         run(0.5);
         driver.setXButton(false);
         run(0.5);
+        seeDemoTarget(robot);
+        run(0.2);
         assertEquals(List.of(), missingTopics());
+        assertTrue(log.get(kOutputs + "DemoTarget/HasTarget").getBoolean());
+        assertEquals(2.0, number(kOutputs + "DemoTarget/DistanceMeters"), 0.05);
+
+        // A demo gets no pop-up about hub shifts.
+        NetworkTableInstance nt = NetworkTableInstance.getDefault();
+        assertEquals("", nt.getEntry("/Elastic/RobotNotifications").getString(""));
 
         // Gains typed on the dashboard.
-        NetworkTableInstance nt = NetworkTableInstance.getDefault();
         nt.getEntry("/Tuning/Turret/kP").setDouble(45.0);
         nt.getEntry("/Tuning/Intake/kP").setDouble(900.0);
         nt.getEntry("/Tuning/Flywheel/kP").setDouble(0.3);

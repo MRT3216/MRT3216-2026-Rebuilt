@@ -273,9 +273,12 @@ public class Robot extends LoggedRobot {
             autonomousCommand.cancel();
         }
         HubShiftUtil.initialize();
-        Elastic.sendNotification(
-                new Notification(
-                        NotificationLevel.INFO, "Teleop Started", "Hub shift timer running.", 3000));
+        // Hub shifts mean nothing at a demo.
+        if (!DemoMode.isEnabled()) {
+            Elastic.sendNotification(
+                    new Notification(
+                            NotificationLevel.INFO, "Teleop Started", "Hub shift timer running.", 3000));
+        }
     }
 
     /** This function is called periodically during operator control. */

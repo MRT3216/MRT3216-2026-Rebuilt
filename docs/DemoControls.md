@@ -1,7 +1,7 @@
 # Demo controls: one map for Anubis and Rohpa
 
-Both robots intake and shoot, so one driver learns one map. Driver controller only. Status: proposed,
-waiting for Daniel's yes on the buttons marked (new).
+Both robots intake and shoot, so one driver learns one map. Driver controller only. Status: approved by
+Daniel (Dec 13). Rohpa is matching it.
 
 ## Map
 
@@ -10,16 +10,27 @@ waiting for Daniel's yes on the buttons marked (new).
 | Left stick | Drive | Speed set by the speed mode |
 | Right stick X | Rotate | |
 | **Back** | Arm / disarm the shooter (new for Rohpa; was A) | Nothing shoots until armed, **but only while `Demo/Enabled` is on**. With it off, arming does not apply, shooting is not gated and the LEDs are purple: do not rely on Back to prevent a shot. Disable always disarms. |
-| **B** | Safe-stop (new) | Stops flywheel and feeder and disarms, from any state. Proposed; confirm on the robot before relying on it. |
-| **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. Anubis loses the defence-LED button. |
-| **LT** (hold) | Aim at the tag, no shot (**proposed remap for Anubis**; intake is on LT on this branch) | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
-| **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
-| **RB** (hold) | Manual shot (no tag) | Uses the selected preset. Needs armed (when `Demo/Enabled` is on). |
-| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | Shown on the LEDs and dashboard. |
-| **LB** (hold) | Intake (**proposed remap for Anubis**; the code on this branch still has intake on LT) | |
-| **Y** | Eject / unjam (**proposed remap for Anubis**; the code on this branch still has eject on LB) | |
+| **B** | Safe-stop (new) | Stops flywheel, feeder and intake at once and disarms, from any state. It does not stop the driver from driving. During an auto that uses the shooter or the intake it cancels the whole auto, driving included. Press it first if anything looks wrong. |
+| **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. With `Demo/Enabled` off, X goes back to the defence LEDs. |
+| **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
+| **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a fresh RT press with a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
+| **RB** (hold) | Manual shot (no tag) | Uses the preset selected when RB goes down (changing it mid-shot has no effect; release RB first). Needs armed (when `Demo/Enabled` is on). **Does nothing until the dashboard switch `Demo/ManualShotCommissioned` is turned on**, and turning it off stops a running shot. The switch starts off, but a dashboard left connected through a robot restart may send its old value, so check it before every demo. B always wins over every other shooter button. |
+| **D-pad** | Manual preset: Up = FAR lob, Right = MEDIUM, Down = SHORT toss | SHORT is selected after every disable. The selection is logged and gives a rumble tick; it is not shown on the LEDs yet. Hard maximums in code (3600 RPM, 14 degree hood). The robot uses only the numbers in `ManualShotPresets.java`; the dashboard cannot change them. **A preset shoots only if its exact numbers are also in the `kTested` list there**; the list is empty until the block test, so RB does nothing at a demo until then. To tune: deploy with `kTunePresets` set to true, edit them under `/Tuning/Demo/Preset` in a clear lane, write the final numbers in `Preset` and add `new Snapshot(Preset.SHORT, turretDeg, hoodDeg, rpm)` to `kTested` for each tested preset (turret, hood, RPM), set it back to false and deploy again. |
+| **LB** (hold) | Intake (new for Anubis; was LT) | |
+| **Y** | Eject / unjam (new for Anubis; was LB and B) | |
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |
 | **Start** (hold 1 s) | Reset gyro heading | Held, not tapped, because Start sits next to Back (arm). |
+
+**First 10 seconds after the robot code starts (Anubis):** nothing shoots and Back does not arm, with `Demo/Enabled`
+on or off. A press in that time is ignored: afterwards, let go and press Back again, then RT or RB. This also covers a
+code restart while the robot is enabled and buttons are held. An auto shot waits for it; with `Demo/Enabled` off the auto
+shot then starts by itself. The wait is there because CTRE's motor library can bring back an old motor command about 3 s
+after it starts. It covers shooting only: driving, intake (LB), agitate (A) and eject (Y) work at once, so still give the
+code 10 s before enabling.
+
+**Autos (Anubis):** while `Demo/Enabled` is on, an auto drives but does not spin up or shoot until someone
+presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
+not restart. Disarming does not stop the intake: in an auto only B, disabling, or the end of the auto does. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
 
 ## Rumble (same on both)
 

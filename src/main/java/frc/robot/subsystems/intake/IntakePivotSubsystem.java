@@ -27,6 +27,7 @@ import static frc.robot.subsystems.intake.IntakeConstants.Pivot.kTolerance;
 import com.revrobotics.spark.SparkAbsoluteEncoder;
 import com.revrobotics.spark.SparkFlex;
 import edu.wpi.first.math.Pair;
+import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.system.plant.DCMotor;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
@@ -156,6 +157,11 @@ public class IntakePivotSubsystem extends SubsystemBase {
      * output is 0 V until then, so software limits never act on a guessed position.
      */
     private boolean positionTrusted = false;
+
+    /** Feed sweep: true while the arm is too far from the sweep's goal, and for how long. */
+    private boolean sweepBehind = false;
+
+    private Debouncer sweepBlocked = new Debouncer(Pivot.kSweepBlockedSeconds);
 
     // endregion
 
@@ -288,6 +294,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
     /** Zero output; used when a profiled command ends or is interrupted. */
     private void stopOutput() {
         smartMotor.setVoltage(Volts.of(0));
+        Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
     }
 
     @Override
@@ -347,12 +354,6 @@ public class IntakePivotSubsystem extends SubsystemBase {
         return intakePivotInputs.angle;
     }
 
-    /** Returns true if the arm is within {@code tolerance} of {@code angle}. */
-    public boolean isNear(Angle angle, Angle tolerance) {
-        return Math.abs(intakePivotInputs.angle.in(Degrees) - angle.in(Degrees))
-                <= tolerance.in(Degrees);
-    }
-
     /**
      * Profiled move to {@code angle}, then hold it. When the goal is the deploy stop and the arm is
      * already within {@link Pivot#kDeployRestBand} of it, the arm rests on the stop at 0 V instead
@@ -386,17 +387,32 @@ public class IntakePivotSubsystem extends SubsystemBase {
 
     /** True if the arm is where {@link #profiledMoveTo(Angle)} to {@code angle} counts as done. */
     public boolean hasArrived(Angle angle) {
-        return isNear(
-                angle,
-                angle.in(Rotations) <= deployedRotations() + 1e-6 ? Pivot.kDeployRestBand : kTolerance);
+        return hasArrived(positionTrusted, intakePivotInputs.angle.in(Rotations), angle.in(Rotations));
+    }
+
+    /** Pure rule for {@link #hasArrived(Angle)}; an untrusted position never counts as arrived. */
+    static boolean hasArrived(boolean trusted, double position, double goal) {
+        return trusted
+                && (isRestingOnDeployStop(position, goal)
+                        || Math.abs(position - goal) <= kTolerance.in(Rotations));
+    }
+
+    /**
+     * True if the goal is the deploy stop and the arm is on it. One-sided: the encoder can read a few
+     * degrees past the stop, and the arm is still down.
+     */
+    private static boolean isRestingOnDeployStop(double position, double goal) {
+        return goal <= deployedRotations() + 1e-6
+                && position <= deployedRotations() + Pivot.kDeployRestBand.in(Rotations);
     }
 
     /**
      * Feed sweep: while {@code feeding} is true, rise slowly from the arm's current angle to stowed
-     * with a small wiggle, pushing the last balls into the spindexer. Pauses when feeding pauses.
+     * with a small wiggle, pushing the last balls into the spindexer. Pauses when feeding pauses. If
+     * the arm is blocked and stays behind the sweep, it gives up at 0 V.
      *
      * @param feeding true while balls are being fed to the shooter
-     * @return a command that holds the top once the sweep finishes and never ends on its own
+     * @return a command that holds the top once the sweep finishes; ends on its own only if blocked
      */
     public Command feedSweep(BooleanSupplier feeding) {
         FeedSweep sweep =
@@ -410,6 +426,8 @@ public class IntakePivotSubsystem extends SubsystemBase {
                         () -> {
                             resetProfile();
                             sweep.reset(intakePivotInputs.angle.in(Rotations));
+                            sweepBehind = false;
+                            sweepBlocked = new Debouncer(Pivot.kSweepBlockedSeconds);
                         },
                         () -> {
                             boolean isFeeding = feeding.getAsBoolean();
@@ -417,9 +435,22 @@ public class IntakePivotSubsystem extends SubsystemBase {
                             Logger.recordOutput("Intake/Pivot/Sweep/Feeding", isFeeding);
                             Logger.recordOutput("Intake/Pivot/Sweep/Finished", sweep.isFinished());
                             driveProfiled(goal.position(), goal.velocity());
+                            sweepBehind =
+                                    Math.abs(goal.position() - intakePivotInputs.angle.in(Rotations))
+                                            > Pivot.kSweepBlockedError.in(Rotations);
                         })
+                .until(this::sweepGaveUp)
                 .finallyDo(this::stopOutput)
                 .withName("IntakePivot.FeedSweep");
+    }
+
+    private boolean sweepGaveUp() {
+        boolean gaveUp = sweepBlocked.calculate(sweepBehind);
+        Logger.recordOutput("Intake/Pivot/Sweep/GaveUp", gaveUp);
+        if (gaveUp) {
+            DriverStation.reportWarning("[Intake] Feed sweep is blocked; gave up.", false);
+        }
+        return gaveUp;
     }
 
     private static double deployedRotations() {
@@ -438,7 +469,6 @@ public class IntakePivotSubsystem extends SubsystemBase {
             // No trusted position yet: no output, and restart the profile once there is one.
             stopOutput();
             resetProfile();
-            Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
             return;
         }
         double position = intakePivotInputs.angle.in(Rotations);
@@ -451,9 +481,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
                         kLoopSeconds);
 
         double volts = out.volts();
-        boolean resting =
-                goalRotations <= deployedRotations() + 1e-6
-                        && position <= deployedRotations() + Pivot.kDeployRestBand.in(Rotations);
+        boolean resting = isRestingOnDeployStop(position, goalRotations);
         if (resting) {
             volts = 0.0;
         }

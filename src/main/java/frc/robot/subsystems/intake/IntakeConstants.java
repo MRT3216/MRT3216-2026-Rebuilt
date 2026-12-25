@@ -190,6 +190,11 @@ public final class IntakeConstants {
         /** A profiled move that has not arrived after this long is blocked: give up at 0 V. */
         public static final double kProfiledMoveTimeoutSeconds = 2.0;
 
+        /** A feed sweep this far from its goal for this long is blocked: give up at 0 V. */
+        public static final Angle kSweepBlockedError = Degrees.of(5);
+
+        public static final double kSweepBlockedSeconds = 2.0;
+
         // Feed sweep: while shooting, rise from deployed to stowed over kSweepRiseSeconds of feeding,
         // with a small wiggle on top to keep balls rolling toward the spindexer.
         /** Feeding time to sweep from deployed to stowed. Guess for a full hopper; tune. */

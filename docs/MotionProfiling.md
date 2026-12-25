@@ -19,8 +19,8 @@ with a small wiggle on top, pushing the last balls into the spindexer. Driver A 
 hand. Holding intake or eject keeps the arm down; the sweep starts when the button is let go.
 
 **Blocked arm:** a deploy or stow that has not arrived after `kProfiledMoveTimeoutSeconds` (2 s) stops
-at 0 V and logs `Intake/Pivot/Profiled/GaveUp`; the next intake press tries again. The sweep itself has
-no such limit yet.
+at 0 V and logs `Intake/Pivot/Profiled/GaveUp`; the next intake press tries again. A sweep
+that stays more than 5 deg from its goal for 2 s stops the same way (`Intake/Pivot/Sweep/GaveUp`).
 
 Everything is behind `IntakeConstants.Pivot.kUseProfiledControl` (off). With it off the duty-cycle
 commands run exactly as before.

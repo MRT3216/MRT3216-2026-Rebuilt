@@ -5,25 +5,60 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import edu.wpi.first.networktables.BooleanPublisher;
+import edu.wpi.first.networktables.DoublePublisher;
+import edu.wpi.first.networktables.NetworkTableInstance;
 import frc.robot.util.ManualShotPresets.Preset;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ManualShotPresetsTest {
+    // The test writes the same dashboard entries a person would, by name.
+    private static final NetworkTableInstance dashboard = NetworkTableInstance.getDefault();
+    private static final BooleanPublisher commissionSwitch =
+            dashboard.getBooleanTopic("Demo/ManualShotCommissioned").publish();
+    private static final Map<String, DoublePublisher> entries = new HashMap<>();
+
+    private static void enter(Preset p, String field, double value) {
+        entries.computeIfAbsent(
+                        "Demo/Preset/" + p.name() + "/" + field, k -> dashboard.getDoubleTopic(k).publish())
+                .set(value);
+    }
+
+    private static void enter(Preset p, double turretDeg, double hoodDeg, double rpm) {
+        enter(p, "TurretDeg", turretDeg);
+        enter(p, "HoodDeg", hoodDeg);
+        enter(p, "Rpm", rpm);
+        ManualShotPresets.readDashboardForTest();
+    }
+
+    /** One robot loop: read the dashboard, then the per-loop checks. */
+    private static void loop() {
+        ManualShotPresets.readDashboardForTest();
+        DemoMode.periodic();
+    }
+
+    /** Turns the dashboard switch on or off, after the values have been left alone for a second. */
+    private static void commission(boolean on) {
+        for (int i = 0; i <= ManualShotPresets.kSteadyLoops; i++) {
+            loop();
+        }
+        commissionSwitch.set(on);
+        loop();
+    }
+
+    @BeforeEach
     @AfterEach
     void reset() {
         for (Preset p : Preset.values()) {
-            p.setForTest(p.defaultTurretDeg(), p.defaultHoodDeg(), p.defaultRpm());
+            enter(p, p.defaultTurretDeg(), p.defaultHoodDeg(), p.defaultRpm());
         }
-        ManualShotPresets.setCommissionedForTest(null);
-        ManualShotPresets.periodic();
+        commissionSwitch.set(false);
+        loop();
         ManualShotPresets.onDisable();
-    }
-
-    /** Turns the dashboard switch on or off and runs one robot loop. */
-    private static void commission(boolean on) {
-        ManualShotPresets.setCommissionedForTest(on);
-        DemoMode.periodic();
     }
 
     private static void assertLocked(Preset p) {
@@ -35,7 +70,7 @@ class ManualShotPresetsTest {
     @Test
     void aPresetEditedAfterCommissioningIsLockedUntilApprovedAgain() {
         commission(true);
-        Preset.SHORT.setForTest(0.0, 14.0, 3600.0);
+        enter(Preset.SHORT, 0.0, 14.0, 3600.0);
         assertLocked(Preset.SHORT); // at once, before the next loop
         DemoMode.periodic();
         assertLocked(Preset.SHORT);
@@ -55,14 +90,79 @@ class ManualShotPresetsTest {
         double hood = Preset.SHORT.defaultHoodDeg();
         double rpm = Preset.SHORT.defaultRpm();
         commission(true);
-        Preset.SHORT.setForTest(turret + 1.0, hood, rpm);
+        enter(Preset.SHORT, turret + 1.0, hood, rpm);
         assertLocked(Preset.SHORT);
-        Preset.SHORT.setForTest(turret, hood + 1.0, rpm);
+        enter(Preset.SHORT, turret, hood + 1.0, rpm);
         assertLocked(Preset.SHORT);
-        Preset.SHORT.setForTest(turret, hood, rpm + 1.0);
+        enter(Preset.SHORT, turret, hood, rpm + 1.0);
         assertLocked(Preset.SHORT);
-        Preset.SHORT.setForTest(turret, hood, rpm);
+        enter(Preset.SHORT, turret, hood, rpm);
         assertTrue(ManualShotPresets.canRun(Preset.SHORT), "the approved values are back");
+    }
+
+    @Test
+    void anEditArrivingWithTheSwitchIsNotApproved() {
+        commission(false);
+        commissionSwitch.set(true);
+        enter(Preset.SHORT, 0.0, 14.0, 3600.0); // reaches the robot in the same loop as the switch
+        for (int i = 0; i < 3 * ManualShotPresets.kSteadyLoops; i++) {
+            loop();
+            assertLocked(Preset.SHORT); // waiting does not approve it either
+        }
+        assertTrue(ManualShotPresets.canRun(Preset.FAR));
+    }
+
+    @Test
+    void anEditJustBeforeTheSwitchIsNotApproved() {
+        commission(false);
+        enter(Preset.SHORT, 0.0, 14.0, 3600.0);
+        for (int i = 0; i < ManualShotPresets.kSteadyLoops; i++) {
+            loop();
+        }
+        commissionSwitch.set(true);
+        loop();
+        assertTrue(ManualShotPresets.canRun(Preset.SHORT), "unchanged for just long enough");
+
+        commission(false);
+        enter(Preset.SHORT, 0.0, 13.0, 3600.0);
+        for (int i = 0; i < ManualShotPresets.kSteadyLoops - 1; i++) {
+            loop();
+        }
+        commissionSwitch.set(true);
+        loop();
+        assertLocked(Preset.SHORT); // one loop too soon
+    }
+
+    @Test
+    void aRunningShotLosesApprovalWhenTheSwitchGoesOffOrThePresetIsEdited() {
+        commission(true);
+        var shot = ManualShotPresets.Snapshot.take(Preset.MEDIUM);
+        loop();
+        assertTrue(shot.stillApproved());
+        enter(Preset.SHORT, 0.0, 3.0, 1500.0);
+        assertTrue(shot.stillApproved(), "another preset does not matter");
+        enter(Preset.MEDIUM, 0.0, 11.0, 3100.0);
+        assertFalse(shot.stillApproved());
+        commission(false);
+        commission(true); // approves 3100 RPM, which is not what this shot uses
+        assertFalse(shot.stillApproved());
+
+        var next = ManualShotPresets.Snapshot.take(Preset.MEDIUM);
+        assertTrue(next.stillApproved());
+        commissionSwitch.set(false);
+        ManualShotPresets.readDashboardForTest();
+        assertFalse(next.stillApproved());
+    }
+
+    @Test
+    void approvedValuesAboveTheMaximumsAreStillClamped() {
+        enter(Preset.SHORT, 170.0, 80.0, 99999.0);
+        commission(true);
+        var shot = ManualShotPresets.Snapshot.take(Preset.SHORT);
+        assertEquals(ManualShotPresets.kMaxTurretDeg, shot.turretDeg());
+        assertEquals(ManualShotPresets.kMaxHoodDeg, shot.hoodDeg());
+        assertEquals(ManualShotPresets.kMaxRpm, shot.rpm());
+        assertEquals(ManualShotPresets.kMaxRpm, ManualShotPresets.effectiveRpm(Preset.SHORT));
     }
 
     @Test
@@ -71,7 +171,7 @@ class ManualShotPresetsTest {
             double[][] entries = {{bad, 3.0, 2000.0}, {0.0, bad, 2000.0}, {0.0, 3.0, bad}};
             for (double[] v : entries) {
                 commission(false);
-                Preset.SHORT.setForTest(v[0], v[1], v[2]);
+                enter(Preset.SHORT, v[0], v[1], v[2]);
                 commission(true); // even when approved
                 assertLocked(Preset.SHORT);
             }
@@ -143,42 +243,33 @@ class ManualShotPresetsTest {
     @Test
     void manualShotRpmIsZeroUntilCommissioned() {
         commission(false);
-        try {
-            for (Preset p : Preset.values()) {
-                assertEquals(0.0, ManualShotPresets.effectiveRpm(p));
-            }
-            commission(true);
-            for (Preset p : Preset.values()) {
-                assertEquals(p.rpm(), ManualShotPresets.effectiveRpm(p));
-                assertTrue(ManualShotPresets.effectiveRpm(p) > 0.0);
-            }
-        } finally {
-            ManualShotPresets.setCommissionedForTest(null);
+        for (Preset p : Preset.values()) {
+            assertEquals(0.0, ManualShotPresets.effectiveRpm(p));
+        }
+        commission(true);
+        for (Preset p : Preset.values()) {
+            assertEquals(p.rpm(), ManualShotPresets.effectiveRpm(p));
+            assertTrue(ManualShotPresets.effectiveRpm(p) > 0.0);
         }
     }
 
     @Test
     void canRunFollowsTheCommissioningSwitch() {
-        try {
-            commission(false);
-            for (Preset p : Preset.values()) {
-                assertFalse(ManualShotPresets.canRun(p));
-            }
-            commission(true);
-            for (Preset p : Preset.values()) {
-                assertTrue(ManualShotPresets.canRun(p));
-            }
-            // Switching it off again (even mid-shot) turns canRun false at once.
-            commission(false);
-            assertFalse(ManualShotPresets.canRun(Preset.SHORT));
-        } finally {
-            ManualShotPresets.setCommissionedForTest(null);
+        commission(false);
+        for (Preset p : Preset.values()) {
+            assertFalse(ManualShotPresets.canRun(p));
         }
+        commission(true);
+        for (Preset p : Preset.values()) {
+            assertTrue(ManualShotPresets.canRun(p));
+        }
+        // Switching it off again (even mid-shot) turns canRun false at once.
+        commission(false);
+        assertFalse(ManualShotPresets.canRun(Preset.SHORT));
     }
 
     @Test
     void commissioningIsOffByDefault() {
-        ManualShotPresets.setCommissionedForTest(null);
         assertFalse(ManualShotPresets.isCommissioned());
         for (Preset p : Preset.values()) {
             assertEquals(null, ManualShotPresets.Snapshot.take(p));
@@ -187,16 +278,12 @@ class ManualShotPresetsTest {
 
     @Test
     void snapshotReadsTheGivenPresetNotTheSelectedOne() {
-        try {
-            commission(true);
-            ManualShotPresets.select(Preset.SHORT);
-            var snap = ManualShotPresets.Snapshot.take(Preset.FAR);
-            assertEquals(Preset.FAR, snap.preset());
-            assertEquals(Preset.FAR.rpm(), snap.rpm());
-            assertEquals(Preset.FAR.hoodDeg(), snap.hoodDeg());
-            assertEquals(Preset.FAR.turretDeg(), snap.turretDeg());
-        } finally {
-            ManualShotPresets.setCommissionedForTest(null);
-        }
+        commission(true);
+        ManualShotPresets.select(Preset.SHORT);
+        var snap = ManualShotPresets.Snapshot.take(Preset.FAR);
+        assertEquals(Preset.FAR, snap.preset());
+        assertEquals(Preset.FAR.rpm(), snap.rpm());
+        assertEquals(Preset.FAR.hoodDeg(), snap.hoodDeg());
+        assertEquals(Preset.FAR.turretDeg(), snap.turretDeg());
     }
 }

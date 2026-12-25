@@ -66,16 +66,6 @@ public final class ManualShotPresets {
             return new Values(turretDeg.get(), hoodDeg.get(), rpm.get());
         }
 
-        /** Test hook: enter dashboard values, as a person would, and read them back. */
-        void setForTest(double turret, double hood, double flywheelRpm) {
-            turretDeg.set(turret);
-            hoodDeg.set(hood);
-            rpm.set(flywheelRpm);
-            turretDeg.periodic();
-            hoodDeg.periodic();
-            rpm.periodic();
-        }
-
         public double turretDeg() {
             return clampTurretDeg(turretDeg.get());
         }
@@ -105,38 +95,58 @@ public final class ManualShotPresets {
      * The preset values are placeholders until someone tunes them on the robot. Until the dashboard
      * switch {@code Demo/ManualShotCommissioned} is turned on, the manual shot asks for 0 RPM, so the
      * flywheel stays off and nothing is ever fed. Turning it on approves the values each preset has
-     * at that moment. A preset edited afterwards is locked until its old values are back, or the
-     * switch is turned off and on again to approve the new ones.
+     * at that moment, if nobody has edited them for {@link #kSteadyLoops}. A preset edited
+     * afterwards is locked until its approved values are back, or the switch is turned off and on
+     * again to approve the new ones.
      */
     private static final LoggedNetworkBoolean commissioned =
             new LoggedNetworkBoolean("Demo/ManualShotCommissioned", false);
 
-    private static Boolean commissionedOverride = null;
-
-    /** Test hook: null goes back to the dashboard value. */
-    static void setCommissionedForTest(Boolean value) {
-        commissionedOverride = value;
+    /** Test hook: read the dashboard entries, as AdvantageKit does at the start of every loop. */
+    static void readDashboardForTest() {
+        commissioned.periodic();
+        for (Preset preset : Preset.values()) {
+            preset.turretDeg.periodic();
+            preset.hoodDeg.periodic();
+            preset.rpm.periodic();
+        }
     }
 
     public static boolean isCommissioned() {
-        return commissionedOverride != null ? commissionedOverride : commissioned.get();
+        return commissioned.get();
     }
 
-    /** The values approved by the last switch-on; empty while the switch is off. */
+    /**
+     * Loops (1 s) a preset's values must have been unchanged when the switch turns on. The switch and
+     * the values travel separately, so an edit can arrive together with the switch; the person
+     * turning it on has not tested that edit, and it is not approved. A switch that is already on
+     * when the robot code starts approves nothing.
+     */
+    static final int kSteadyLoops = 50;
+
+    private static final Map<Preset, Values> lastEntered = new EnumMap<>(Preset.class);
+    private static final Map<Preset, Integer> steadyLoops = new EnumMap<>(Preset.class);
     private static final Map<Preset, Values> approved = new EnumMap<>(Preset.class);
+    private static boolean wasCommissioned = false;
 
     /** Called every robot loop: approves the current values when the switch turns on. */
     public static void periodic() {
-        if (!isCommissioned()) {
+        boolean on = isCommissioned();
+        if (!on) {
             approved.clear();
-        } else if (approved.isEmpty()) {
-            for (Preset preset : Preset.values()) {
-                approved.put(preset, preset.entered());
-            }
         }
         for (Preset preset : Preset.values()) {
+            Values now = preset.entered();
+            boolean unchanged = now.equals(lastEntered.put(preset, now));
+            int steady = unchanged ? steadyLoops.merge(preset, 1, Integer::sum) : 0;
+            steadyLoops.put(preset, steady);
+            if (on && !wasCommissioned && steady >= kSteadyLoops) {
+                approved.put(preset, now);
+            }
+            // CanRun shows the person at the dashboard whether this preset was approved.
             Logger.recordOutput("Demo/Preset/" + preset.name() + "/CanRun", canRun(preset));
         }
+        wasCommissioned = on;
     }
 
     /**
@@ -163,6 +173,14 @@ public final class ManualShotPresets {
                 return null;
             }
             return new Snapshot(preset, preset.turretDeg(), preset.hoodDeg(), preset.rpm());
+        }
+
+        /**
+         * Check this every loop of a running shot and stop when it turns false: the switch was turned
+         * off, or the preset no longer has the values this shot was started with.
+         */
+        public boolean stillApproved() {
+            return equals(take(preset));
         }
     }
 

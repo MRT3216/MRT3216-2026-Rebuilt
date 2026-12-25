@@ -170,16 +170,23 @@ public class RobotContainer {
                     // camera); 4 cameras blow the budget. Two cameras still give full
                     // 360° pose-estimation coverage for testing.
                     vision =
-                            new Vision(
-                                    drive::addVisionMeasurement,
-                                    new VisionIOPhotonVisionSim(
-                                            VisionConstants.cameraFrontName,
-                                            VisionConstants.robotToCameraFront,
-                                            drive::getPose),
-                                    new VisionIOPhotonVisionSim(
-                                            VisionConstants.cameraBackName,
-                                            VisionConstants.robotToCameraBack,
-                                            drive::getPose));
+                            Constants.simulateCameras
+                                    ? new Vision(
+                                            drive::addVisionMeasurement,
+                                            new VisionIOPhotonVisionSim(
+                                                    VisionConstants.cameraFrontName,
+                                                    VisionConstants.robotToCameraFront,
+                                                    drive::getPose),
+                                            new VisionIOPhotonVisionSim(
+                                                    VisionConstants.cameraBackName,
+                                                    VisionConstants.robotToCameraBack,
+                                                    drive::getPose))
+                                    : new Vision(
+                                            drive::addVisionMeasurement,
+                                            new VisionIO() {},
+                                            new VisionIO() {},
+                                            new VisionIO() {},
+                                            new VisionIO() {});
 
                     break;
                 }

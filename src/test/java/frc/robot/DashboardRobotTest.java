@@ -14,14 +14,15 @@ import frc.robot.DashboardLayout.Tile;
 import frc.robot.constants.Constants;
 import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.littletonrobotics.junction.LogTable;
 import org.littletonrobotics.junction.Logger;
+import org.photonvision.PhotonCamera;
 
 /**
  * Runs the whole robot in simulation, in tuning mode, and checks what the Elastic dashboard depends
@@ -33,10 +34,6 @@ class DashboardRobotTest {
     private static final String kOutputs = "/RealOutputs/";
     private static final String kVolts = kOutputs + "Shooter/Turret/Profiled/AppliedVolts";
     private static final String kStatus = kOutputs + "Shooter/Turret/Test/Status";
-
-    /** The simulated robot has two of the four cameras, to keep its loop short. */
-    private static final Set<String> kNotInSimulation =
-            Set.of("/AdvantageKit/Vision/Camera2/Connected", "/AdvantageKit/Vision/Camera3/Connected");
 
     private volatile Map<String, LogTable.LogValue> log = Map.of();
     private double mostTurretVolts = 0.0;
@@ -63,8 +60,19 @@ class DashboardRobotTest {
         return log.get(key).getString();
     }
 
-    private static List<String> missingTopics() throws IOException {
+    /**
+     * PhotonVision publishes its own camera alerts, and this test runs without its cameras. The name
+     * comes from PhotonVision, so a rename there still fails the test.
+     */
+    private static String photonAlertsTopic() throws ReflectiveOperationException {
+        Field group = PhotonCamera.class.getDeclaredField("PHOTON_ALERT_GROUP");
+        group.setAccessible(true);
+        return "/SmartDashboard/" + group.get(null);
+    }
+
+    private static List<String> missingTopics() throws IOException, ReflectiveOperationException {
         Map<String, String> types = new TreeMap<>();
+        types.put(photonAlertsTopic() + "/.type", "string");
         for (Topic topic : NetworkTableInstance.getDefault().getTopics()) {
             types.put(topic.getName(), topic.getTypeString());
         }
@@ -72,8 +80,7 @@ class DashboardRobotTest {
         for (Tile tile : DashboardLayout.tiles()) {
             boolean wholeTable = tile.dataType().isEmpty();
             String actual = types.get(tile.topic() + (wholeTable ? "/.type" : ""));
-            if (!kNotInSimulation.contains(tile.topic())
-                    && !(wholeTable ? "string" : tile.dataType()).equals(actual)) {
+            if (!(wholeTable ? "string" : tile.dataType()).equals(actual)) {
                 missing.add(tile.name() + ": " + tile.topic() + " is " + actual);
             }
         }
@@ -89,6 +96,7 @@ class DashboardRobotTest {
         DriverStationSim.setDsAttached(true);
         driver = new XboxControllerSim(0);
         Constants.tuningMode = true;
+        Constants.simulateCameras = false;
         Logger.addDataReceiver(table -> log = Map.copyOf(table.getAll(false)));
         Robot robot = new Robot();
         Thread loop = new Thread(robot::startCompetition, "robot");

@@ -21,6 +21,10 @@ Daniel (Dec 13). Rohpa is matching it.
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |
 | **Start** (hold 1 s) | Reset gyro heading | Held, not tapped, because Start sits next to Back (arm). |
 
+**Autos (Anubis):** while `Demo/Enabled` is on, an auto drives but does not spin up or shoot until someone
+presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
+not restart. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
+
 ## Rumble (same on both)
 
 - Short buzz: demo tag first seen.

@@ -54,6 +54,7 @@ import frc.robot.subsystems.vision.VisionIOPhotonVisionSim;
 import frc.robot.systems.IntakeSystem;
 import frc.robot.systems.ShooterSystem;
 import frc.robot.util.AllianceFlipUtil;
+import frc.robot.util.ArmedAutoShot;
 import frc.robot.util.DemoMode;
 import frc.robot.util.DemoShotControls;
 import frc.robot.util.HoldUnlessBlocked;
@@ -216,23 +217,13 @@ public class RobotContainer {
         NamedCommands.registerCommand("Run Intake", intakeSystem.dutyCycleIntake());
         NamedCommands.registerCommand(
                 "Aim and Shoot",
-                shooterSystem.aimAndShoot(
-                        drive,
-                        () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
-                        3,
-                        ShootingLookupTable.Mode.HUB,
-                        () -> currentShootMode));
+                autoShot());
         // Autos use the non-hybrid aimAndShoot so the drivetrain is free for
         // PathPlanner path-following. "Hybrid Aim and Shoot" is kept as an
         // alias that points to the same turret-only command.
         NamedCommands.registerCommand(
                 "Hybrid Aim and Shoot",
-                shooterSystem.aimAndShoot(
-                        drive,
-                        () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
-                        3,
-                        ShootingLookupTable.Mode.HUB,
-                        () -> currentShootMode));
+                autoShot());
         NamedCommands.registerCommand("Agitate", intakeSystem.dutyCycleAgitate());
         NamedCommands.registerCommand("Stop Shooter", shooterSystem.stopShooting());
 
@@ -242,6 +233,19 @@ public class RobotContainer {
     }
 
     // endregion
+
+    /** Hub shot for autos. In demo mode it waits for the driver to arm, like every other shot. */
+    private Command autoShot() {
+        return ArmedAutoShot.gate(
+                DemoMode::canShoot,
+                shooterSystem.aimAndShoot(
+                        drive,
+                        () -> AllianceFlipUtil.apply(FieldConstants.Hub.innerCenterPoint),
+                        3,
+                        ShootingLookupTable.Mode.HUB,
+                        () -> currentShootMode),
+                shooterSystem.stopShooting());
+    }
 
     /** Pick a manual preset and give a short rumble tick as confirmation. */
     private Command selectPreset(ManualShotPresets.Preset preset) {

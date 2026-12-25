@@ -25,6 +25,13 @@ Daniel (Dec 13). Rohpa is matching it.
 presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
 not restart. Disarming does not stop the intake: in an auto only B, disabling, or the end of the auto does. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
 
+## Dashboard (Anubis)
+
+In Elastic, download the **elastic-demo-layout** layout from the robot. It leaves out the clock, hub
+shifts, alliance and field map. Go down the **Demo setup** tab first (demo limits on, RB shots off unless the
+presets are tested, target tag number, auto set to None), then drive on **Demo**. The robot starts with an auto selected, so pick None every
+time it restarts. For matches and tuning, use **elastic-layout**.
+
 ## Rumble (same on both)
 
 - Short buzz: demo tag first seen.

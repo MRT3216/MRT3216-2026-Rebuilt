@@ -484,12 +484,13 @@ public final class ShooterConstants {
         public static final boolean kUseProfiledControl = false;
 
         // Gains. kV is NEO free speed through 27:1 (12 V / 3.50 rot/s); kA from kMOI and the NEO's
-        // torque constant; kS is a placeholder. Replace all with SysId. kP = 180 V/rot is 1 V at
-        // 2 deg of error. (The SPARK's kP above is duty cycle per rotation: kP 3 there = 36 V/rot.)
+        // torque constant; kS is a placeholder. Replace all with SysId. kP = 60 V/rot is 1 V at
+        // 6 deg of error; 180 swung without settling in sim once the encoder reading was 15-25 ms old.
+        // (The SPARK's kP above is duty cycle per rotation: kP 3 there = 36 V/rot.)
         public static final double kProfiledS = 0.25;
         public static final double kProfiledV = 3.42;
         public static final double kProfiledA = 0.05;
-        public static final double kProfiledP = 180.0;
+        public static final double kProfiledP = 60.0;
         public static final double kProfiledD = 0.0;
 
         public static final AngularVelocity kProfiledMaxVelocity = DegreesPerSecond.of(600.0);

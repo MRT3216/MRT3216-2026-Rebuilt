@@ -254,7 +254,11 @@ public final class ProfiledMechanismController {
                         + velocityFeedforward(previous.velocity, next.velocity, dtSeconds)
                         + gains.kG()
                                 * Math.cos(2.0 * Math.PI * (measuredPosition + limits.gravityZero()));
-        double feedback = gains.kP() * error + gains.kD() * (next.velocity - measuredVelocity);
+        // The measurement is from the start of this loop, so compare it with where the profile was then
+        // (previous), not where it should be 20 ms from now; that would push early and overshoot.
+        double feedback =
+                gains.kP() * (previous.position - measuredPosition)
+                        + gains.kD() * (previous.velocity - measuredVelocity);
 
         double volts = MathUtil.clamp(feedforward + feedback, -maxVolts, maxVolts);
 

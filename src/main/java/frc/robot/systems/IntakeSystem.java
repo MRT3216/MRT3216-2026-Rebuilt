@@ -1,11 +1,17 @@
 package frc.robot.systems;
 
+import static edu.wpi.first.units.Units.Degrees;
+
+import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
-import java.util.function.BooleanSupplier;
+import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.subsystems.intake.IntakeConstants;
 import frc.robot.subsystems.intake.IntakePivotSubsystem;
 import frc.robot.subsystems.intake.IntakeRollersSubsystem;
+import java.util.function.BooleanSupplier;
+import org.littletonrobotics.junction.Logger;
 
 /** Aggregated intake system (high-level grouping of intake subsystems). */
 public class IntakeSystem {
@@ -211,20 +217,88 @@ public class IntakeSystem {
 
     // region Public API — profiled (roboRIO profile + feedforward)
 
-    /** Profiled deploy to the deploy stop; the arm then rests on the stop. */
+    /** True while a profiled intake or eject button is held; the automatic feed sweep stays out. */
+    private boolean intakeHeld = false;
+
+    /**
+     * Profiled deploy to the deploy stop; the arm then rests on the stop. If the arm is blocked the
+     * move gives up and the state stays Stowed, so the next intake press tries again.
+     */
     public Command profiledDeploy() {
         return intakePivot
                 .profiledMoveTo(IntakeConstants.Pivot.kDeployedAngle)
-                .andThen(Commands.runOnce(() -> currentState = IntakeStates.Deployed))
+                .andThen(Commands.runOnce(() -> finishMove(IntakeConstants.Pivot.kDeployedAngle)))
                 .withName("Intake.ProfiledDeploy");
     }
 
-    /** Profiled stow. */
+    /**
+     * Profiled stow; a blocked move gives up the same way as {@link #profiledDeploy()}. The state
+     * becomes Stowed at the start, so an intake press during or after it re-deploys.
+     */
     public Command profiledStow() {
-        return intakePivot
-                .profiledMoveTo(IntakeConstants.Pivot.kStowedAngle)
-                .andThen(Commands.runOnce(() -> currentState = IntakeStates.Stowed))
+        return Commands.runOnce(() -> currentState = IntakeStates.Stowed)
+                .andThen(intakePivot.profiledMoveTo(IntakeConstants.Pivot.kStowedAngle))
+                .andThen(Commands.runOnce(() -> finishMove(IntakeConstants.Pivot.kStowedAngle)))
                 .withName("Intake.ProfiledStow");
+    }
+
+    /** Set the state from where the arm really ended up; anywhere but down counts as stowed. */
+    private void finishMove(Angle target) {
+        currentState =
+                intakePivot.hasArrived(IntakeConstants.Pivot.kDeployedAngle)
+                        ? IntakeStates.Deployed
+                        : IntakeStates.Stowed;
+        boolean gaveUp = !intakePivot.hasArrived(target);
+        Logger.recordOutput("Intake/Pivot/Profiled/GaveUp", gaveUp);
+        if (gaveUp) {
+            DriverStation.reportWarning(
+                    "[Intake] Arm did not reach " + target.in(Degrees) + " deg; gave up.", false);
+        }
+    }
+
+    /**
+     * Profiled intake for a held button: deploy if needed, then run the rollers. The rollers also run
+     * after a deploy that gave up, which can pull a stuck ball clear.
+     */
+    public Command profiledIntake() {
+        return whileIntakeHeld(
+                        Commands.either(
+                                intakeRollers.intakeBalls(),
+                                profiledDeploy().andThen(intakeRollers.intakeBalls()),
+                                () -> currentState == IntakeStates.Deployed))
+                .withName("Intake.RunIntake");
+    }
+
+    /** Profiled eject for a held button: deploy if needed, then run the rollers in reverse. */
+    public Command profiledEject() {
+        return whileIntakeHeld(
+                        Commands.either(
+                                intakeRollers.ejectBalls(),
+                                profiledDeploy().andThen(intakeRollers.ejectBalls()),
+                                () -> currentState == IntakeStates.Deployed))
+                .withName("Intake.RunEject");
+    }
+
+    private Command whileIntakeHeld(Command command) {
+        return command.beforeStarting(() -> intakeHeld = true).finallyDo(() -> intakeHeld = false);
+    }
+
+    /**
+     * True when the automatic feed sweep should lift the arm: balls are feeding, the arm is down, and
+     * nobody is holding intake or eject. Letting go of the button while still feeding makes it true.
+     */
+    private boolean wantsFeedSweep(boolean feeding) {
+        return feeding && currentState == IntakeStates.Deployed && !intakeHeld;
+    }
+
+    /**
+     * Start the feed sweep by itself once balls feed with the intake down. Call once, and only with
+     * profiled pivot control on.
+     *
+     * @param feeding true while balls are being fed to the shooter
+     */
+    public void bindAutomaticFeedSweep(BooleanSupplier feeding) {
+        new Trigger(() -> wantsFeedSweep(feeding.getAsBoolean())).onTrue(feedSweep(feeding));
     }
 
     /**
@@ -260,11 +334,7 @@ public class IntakeSystem {
         if (!profiledOn()) {
             return dutyCycleIntake();
         }
-        return Commands.either(
-                        intakeRollers.intakeBalls(),
-                        profiledDeploy().andThen(intakeRollers.intakeBalls()),
-                        () -> currentState == IntakeStates.Deployed)
-                .withName("Intake.RunIntake");
+        return profiledIntake();
     }
 
     /** Hold to eject: deploy if needed, then run the rollers in reverse. */
@@ -272,11 +342,7 @@ public class IntakeSystem {
         if (!profiledOn()) {
             return dutyCycleEject();
         }
-        return Commands.either(
-                        intakeRollers.ejectBalls(),
-                        profiledDeploy().andThen(intakeRollers.ejectBalls()),
-                        () -> currentState == IntakeStates.Deployed)
-                .withName("Intake.RunEject");
+        return profiledEject();
     }
 
     /**

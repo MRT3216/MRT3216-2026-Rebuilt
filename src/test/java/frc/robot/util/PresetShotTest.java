@@ -25,6 +25,7 @@ import frc.robot.subsystems.shooter.KickerSubsystem;
 import frc.robot.subsystems.shooter.SpindexerSubsystem;
 import frc.robot.subsystems.shooter.TurretSubsystem;
 import frc.robot.systems.ShooterSystem;
+import java.util.List;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -104,6 +105,7 @@ class PresetShotTest {
     @AfterAll
     static void resume() {
         scheduler.unregisterAllSubsystems();
+        ManualShotPresets.setTestedForTest(ManualShotPresets.kTested);
         SimHooks.resumeTiming();
     }
 
@@ -116,6 +118,8 @@ class PresetShotTest {
         sim = new XboxControllerSim(PORT);
         releaseButtons();
         commissionSwitch.set(false);
+        ManualShotPresets.setTestedForTest(
+                List.of(new ManualShotPresets.Snapshot(ManualShotPresets.Preset.SHORT, 0.0, 3.0, 2000.0)));
         ManualShotPresets.onDisable();
         armed = true;
         current = new PresetShot();
@@ -239,6 +243,18 @@ class PresetShotTest {
         assertShooting();
         armed = false;
         run(kSettleSeconds);
+        assertEverythingStopped();
+    }
+
+    @Test
+    void rbDoesNothingForAnUntestedPresetEvenWithPermission() {
+        ManualShotPresets.setTestedForTest(List.of());
+        commissionSwitch.set(true);
+        run(0.02);
+        bindButtons();
+        sim.setRightBumperButton(true);
+        run(kFeedDelaySeconds + kSettleSeconds);
+        assertFalse(controls.isManualShotRunning());
         assertEverythingStopped();
     }
 

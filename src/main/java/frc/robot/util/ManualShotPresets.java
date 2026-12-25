@@ -3,6 +3,7 @@ package frc.robot.util;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Alert.AlertType;
+import java.util.List;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 
@@ -11,8 +12,9 @@ import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
  * MEDIUM or FAR on the D-pad and holds RB to shoot.
  *
  * <p>At a demo the robot uses only the numbers in this file; the dashboard cannot change them. To
- * tune them, deploy with {@link #kTunePresets} on, find the numbers in a clear lane, write them
- * here, turn the flag off and deploy again. The hard maximums below limit every value, but they do
+ * tune them, deploy with {@link #kTunePresets} on, find the numbers in a clear lane, write them in
+ * {@link Preset} and in {@link #kTested}, turn the flag off and deploy again. A preset that is not
+ * in {@code kTested} with exactly its current numbers never runs at a demo. The hard maximums below limit every value, but they do
  * not make a shot safe for a crowd: only testing the exact numbers on the robot does.
  *
  * <p>PLACEHOLDER values: tune each preset on the robot, starting low. Defaults are deliberately
@@ -71,9 +73,30 @@ public final class ManualShotPresets {
     }
 
     /**
+     * The presets a person has tested on the robot, with the exact numbers that were tested, for
+     * example {@code new Snapshot(Preset.SHORT, turretDeg, hoodDeg, rpm)}. Empty: none is tested yet,
+     * so no preset runs outside a tuning build. The approval is code, so it cannot outlive a change
+     * to the numbers the way a dashboard value can.
+     */
+    static final List<Snapshot> kTested = List.of();
+
+    private static List<Snapshot> tested = kTested;
+
+    /** Test hook: use this list instead of {@link #kTested}. */
+    static void setTestedForTest(List<Snapshot> list) {
+        tested = list;
+    }
+
+    /** True if these exact numbers were tested on the robot, or this is a tuning build. */
+    static boolean mayRun(Snapshot shot) {
+        return kTunePresets || tested.contains(shot);
+    }
+
+    /**
      * Permission to use the manual shot. Until someone turns on this dashboard switch the shot may
      * not run: nothing spins up and nothing is fed. It starts off, but a dashboard that is still
-     * connected when the robot restarts may send its old value again.
+     * connected when the robot restarts may send its old value again. That can only allow presets that
+     * are in {@link #kTested}, and the shooter still starts disarmed.
      */
     private static final LoggedNetworkBoolean commissioned =
             newSwitch("Demo/ManualShotCommissioned");
@@ -102,7 +125,9 @@ public final class ManualShotPresets {
             if (!isCommissioned()) {
                 return null;
             }
-            return of(preset, preset.turretDeg.get(), preset.hoodDeg.get(), preset.rpm.get());
+            Snapshot shot =
+                    of(preset, preset.turretDeg.get(), preset.hoodDeg.get(), preset.rpm.get());
+            return shot != null && mayRun(shot) ? shot : null;
         }
 
         /** Clamped values, or null if any of them is NaN or infinite (possible while tuning). */

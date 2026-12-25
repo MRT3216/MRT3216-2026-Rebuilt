@@ -9,6 +9,7 @@ import edu.wpi.first.networktables.BooleanPublisher;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import frc.robot.util.ManualShotPresets.Preset;
 import frc.robot.util.ManualShotPresets.Snapshot;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,10 +25,17 @@ class ManualShotPresetsTest {
         ManualShotPresets.readSwitchForTest();
     }
 
+    private static final List<Snapshot> today =
+            List.of(
+                    new Snapshot(Preset.SHORT, 0.0, 3.0, 2000.0),
+                    new Snapshot(Preset.MEDIUM, 0.0, 11.0, 3000.0),
+                    new Snapshot(Preset.FAR, 0.0, 14.0, 3500.0));
+
     @BeforeEach
     @AfterEach
     void reset() {
         commission(false);
+        ManualShotPresets.setTestedForTest(ManualShotPresets.kTested);
         ManualShotPresets.onDisable();
     }
 
@@ -52,7 +60,41 @@ class ManualShotPresetsTest {
     }
 
     @Test
+    void aStaleSwitchCannotRunNumbersNobodyTested() {
+        // The switch is on from the start, as after a redeploy with the dashboard still connected.
+        commission(true);
+        for (Preset p : Preset.values()) {
+            boolean listed =
+                    ManualShotPresets.kTested.contains(
+                            new Snapshot(p, p.turretDeg(), p.hoodDeg(), p.rpm()));
+            assertEquals(listed, Snapshot.take(p) != null, p.name());
+        }
+        // Any one number different from what was tested, or only another preset tested: no shot.
+        for (Snapshot old :
+                new Snapshot[] {
+                    new Snapshot(Preset.FAR, 1.0, 14.0, 3500.0),
+                    new Snapshot(Preset.FAR, 0.0, 13.0, 3500.0),
+                    new Snapshot(Preset.FAR, 0.0, 14.0, 3400.0),
+                    new Snapshot(Preset.SHORT, 0.0, 14.0, 3500.0)
+                }) {
+            ManualShotPresets.setTestedForTest(List.of(old));
+            assertNull(Snapshot.take(Preset.FAR), old.toString());
+        }
+        ManualShotPresets.setTestedForTest(today);
+        assertEquals(today.get(2), Snapshot.take(Preset.FAR));
+    }
+
+    @Test
+    void everyTestedPresetIsStillInUse() {
+        for (Snapshot s : ManualShotPresets.kTested) {
+            Preset p = s.preset();
+            assertEquals(new Snapshot(p, p.turretDeg(), p.hoodDeg(), p.rpm()), s);
+        }
+    }
+
+    @Test
     void noPresetRunsUntilCommissioned() {
+        ManualShotPresets.setTestedForTest(today);
         for (Preset p : Preset.values()) {
             assertNull(Snapshot.take(p));
         }
@@ -68,6 +110,7 @@ class ManualShotPresetsTest {
 
     @Test
     void presetsAreTheNumbersInTheCode() {
+        ManualShotPresets.setTestedForTest(today);
         commission(true);
         assertEquals(new Snapshot(Preset.SHORT, 0.0, 3.0, 2000.0), Snapshot.take(Preset.SHORT));
         assertEquals(new Snapshot(Preset.MEDIUM, 0.0, 11.0, 3000.0), Snapshot.take(Preset.MEDIUM));

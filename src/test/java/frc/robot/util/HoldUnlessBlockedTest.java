@@ -1,6 +1,8 @@
 package frc.robot.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 class HoldUnlessBlockedTest {
     private static final int PORT = 4;
     private XboxControllerSim sim;
+    private Command hold;
     private int holdStarts;
     private int releaseRuns;
     private CommandXboxController pad;
@@ -48,7 +51,7 @@ class HoldUnlessBlockedTest {
         holdStarts = 0;
         releaseRuns = 0;
         Subsystem req = new SubsystemBase() {};
-        Command hold = Commands.run(() -> {}, req).beforeStarting(() -> holdStarts++);
+        hold = Commands.run(() -> {}, req).beforeStarting(() -> holdStarts++);
         Command after = Commands.runOnce(() -> releaseRuns++);
         HoldUnlessBlocked.bind(pad.a(), () -> pad.b().getAsBoolean(), hold, after);
         step();
@@ -70,8 +73,10 @@ class HoldUnlessBlockedTest {
         sim.setAButton(true);
         step();
         assertEquals(1, holdStarts);
+        assertTrue(hold.isScheduled());
         sim.setAButton(false);
         step();
+        assertFalse(hold.isScheduled());
         assertEquals(1, releaseRuns);
     }
 

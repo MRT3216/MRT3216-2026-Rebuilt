@@ -73,6 +73,12 @@ public final class TurretTuningTest {
     /** First goal gets the turret to a known start and is not scored. */
     static final double[] kGoalsDeg = {0.0, 45.0, -45.0, 90.0, 0.0};
 
+    /** No movement for this long, while being driven, stops the test. */
+    private static final double kStuckSeconds = 0.4;
+
+    /** In a set move, farther from the goal than this is more than a gain that needs tuning. */
+    private static final double kFarFromGoalDeg = 10.0;
+
     private static final int[] kDriveDirections = {-1, 1, -1, 1, -1, 1, -1};
     private static final int kRamps = 3;
 
@@ -101,6 +107,7 @@ public final class TurretTuningTest {
     private double moveVelocityDeg = 100.0;
     private double moveAccelerationDeg = 1000.0;
     private double movePlanSeconds = 0.0;
+    private double moveStartError = 0.0;
 
     private final List<Double> positions = new ArrayList<>();
     private final List<Double> volts = new ArrayList<>();
@@ -239,7 +246,7 @@ public final class TurretTuningTest {
         }
         boolean fullVolts = Math.abs(output) >= config.testVolts() - 1e-9;
         boolean started = travelled > 2.0;
-        if (phaseTime - lastProgressTime > 0.4 && (started || fullVolts)) {
+        if (phaseTime - lastProgressTime > kStuckSeconds && (started || fullVolts)) {
             return fail(
                     started
                             ? "turret stopped partway"
@@ -319,11 +326,26 @@ public final class TurretTuningTest {
             phaseTime = 0.0;
             movePlanSeconds =
                     MoveScore.planSeconds(goal - position, moveVelocityDeg, moveAccelerationDeg);
+            moveStartError = Math.abs(goal - position);
+            lastProgressPosition = position;
+            lastProgressTime = 0.0;
             score = new MoveScore(position, goal, movePlanSeconds, movePlanSeconds + kSettleWatchSeconds);
             status =
                     move == 0
                             ? "Set moves: going to the start"
                             : String.format("Set move %d of %d: to %.0f°", move, kGoalsDeg.length - 1, goal);
+        }
+        // The controller itself has no time limit on a blocked turret, so this test has one.
+        double error = Math.abs(goal - position);
+        if (error > moveStartError + kFarFromGoalDeg) {
+            return fail("turret moved the wrong way");
+        }
+        if (Math.abs(position - lastProgressPosition) > 0.5) {
+            lastProgressPosition = position;
+            lastProgressTime = phaseTime;
+        }
+        if (error > kFarFromGoalDeg && phaseTime - lastProgressTime > kStuckSeconds) {
+            return fail("turret stopped partway");
         }
         score.add(phaseTime, position);
         if (phaseTime >= movePlanSeconds + kSettleWatchSeconds) {

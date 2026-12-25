@@ -143,7 +143,19 @@ class DashboardRobotTest {
         assertTrue(!text(kOutputs + "Shooter/Turret/Test/Moves/Advice").equals("-"));
         assertTrue(mostTurretVolts <= TurretConstants.kTestVolts, "volts " + mostTurretVolts);
 
-        // Disabling in the middle of a run stops it too.
+        // Measuring again with other gains typed in must not put them on the old score.
+        String scored = text(kOutputs + "Shooter/Turret/Test/LastMoves");
+        assertTrue(scored.startsWith("kP 45,"), scored);
+        driver.setBackButton(false);
+        nt.getEntry("/Tuning/Turret/kP").setDouble(50.0);
+        nt.getEntry("/SmartDashboard/Turret Test/selected").setString("Measure only");
+        run(0.2);
+        driver.setBackButton(true);
+        run(17.0);
+        assertEquals("Done", text(kStatus));
+        assertEquals(scored, text(kOutputs + "Shooter/Turret/Test/LastMoves"));
+
+        // Disabling in the middle of a run stops it too. A lost Driver Station does the same.
         driver.setBackButton(false);
         run(0.1);
         driver.setBackButton(true);

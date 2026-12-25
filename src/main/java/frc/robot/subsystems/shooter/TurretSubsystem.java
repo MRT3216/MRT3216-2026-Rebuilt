@@ -774,10 +774,13 @@ public class TurretSubsystem extends SubsystemBase {
                         Math.max(10.0, 0.7 * spareVolts / liveGains.get("kV") * 360.0));
         double acceleration = Math.min(liveGains.get("MaxAccel"), speed / 0.1);
         profiled.setProfileLimits(speed / 360.0, acceleration / 360.0);
-        testAcceleration = acceleration;
-        testKS = liveGains.get("kS");
-        testGainsText = String.format("kP %s, kS %s, accel %.0f", show("kP"), show("kS"), acceleration);
         if (mode != TurretTuningTest.Mode.MEASURE) {
+            // Only for a run that scores moves: a measure-only run keeps the last score on the
+            // dashboard, and that score belongs to the gains it was made with.
+            testAcceleration = acceleration;
+            testKS = liveGains.get("kS");
+            testGainsText =
+                    String.format("kP %s, kS %s, accel %.0f", show("kP"), show("kS"), acceleration);
             Logger.recordOutput("Shooter/Turret/Test/PreviousMoves", lastMovesText);
         }
         tuningTest.start(mode, speed, acceleration);

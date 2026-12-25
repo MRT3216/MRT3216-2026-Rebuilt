@@ -233,6 +233,33 @@ class TurretTuningTestTest {
     }
 
     @Test
+    void setMovesStopWhenTheTurretIsBlockedFromTheStart() {
+        Bench bench = new Bench();
+        bench.turret.breakaway = 5.0;
+        bench.run(Mode.MOVES, 30.0);
+        assertStopped(bench, "stopped partway");
+        assertTrue(bench.seconds < 4.0, "took " + bench.seconds);
+    }
+
+    @Test
+    void setMovesStopWhenSomethingBlocksTheTurretPartway() {
+        Bench bench = new Bench();
+        bench.turret.stuckAboveDeg = 20.0;
+        bench.run(Mode.MOVES, 30.0);
+        assertStopped(bench, "stopped partway");
+        assertTrue(bench.seconds < 4.0, "took " + bench.seconds);
+    }
+
+    @Test
+    void setMovesStopWhenTheTurretGoesTheWrongWay() {
+        Bench bench = new Bench();
+        bench.turret.reversed = true;
+        bench.run(Mode.MOVES, 30.0);
+        assertStopped(bench, "wrong way");
+        assertTrue(bench.lowest > -40.0, "stopped quickly, at " + bench.lowest);
+    }
+
+    @Test
     void stopsPastTheTravelLimitOrWithoutAReading() {
         TurretTuningTest test = new TurretTuningTest(kConfig);
         test.start(Mode.MOVES, 130.0, kAccel);

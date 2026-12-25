@@ -59,7 +59,8 @@ the buttons keep the old control while you tune the new one.
    Nothing typed on the dashboard is saved: it is gone when the robot restarts.
 
 The test never changes a gain itself. It stops with the reason on the dashboard if the turret does
-not move, moves the wrong way, stops partway, passes a travel limit or its angle is not known.
+not move, moves the wrong way, stops partway, passes a travel limit or its angle is not known. That
+includes the set moves: a blocked turret gets 0 V within about half a second.
 The set moves are planned slower than a real snap, because the 2 V cap could not hold full speed:
 check full-speed moves again after raising the cap (step 5 below).
 

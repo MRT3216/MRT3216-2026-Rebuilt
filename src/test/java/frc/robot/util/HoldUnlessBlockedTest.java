@@ -22,6 +22,7 @@ class HoldUnlessBlockedTest {
     private static final int PORT = 4;
     private XboxControllerSim sim;
     private Command hold;
+    private Subsystem req;
     private int holdStarts;
     private int releaseRuns;
     private CommandXboxController pad;
@@ -50,7 +51,7 @@ class HoldUnlessBlockedTest {
         pad = new CommandXboxController(PORT);
         holdStarts = 0;
         releaseRuns = 0;
-        Subsystem req = new SubsystemBase() {};
+        req = new SubsystemBase() {};
         hold = Commands.run(() -> {}, req).beforeStarting(() -> holdStarts++);
         Command after = Commands.runOnce(() -> releaseRuns++);
         HoldUnlessBlocked.bind(pad.a(), () -> pad.b().getAsBoolean(), hold, after);
@@ -103,13 +104,37 @@ class HoldUnlessBlockedTest {
         assertEquals(0, holdStarts);
     }
 
+    /** Binds B the way the robot's safe-stop does: it takes the hold's subsystem. */
+    private void bindSafeStop() {
+        pad.b().onTrue(Commands.runOnce(() -> {}, req));
+    }
+
     @Test
-    void releaseAfterSafeStopRunsNothing() {
+    void safeStopEndsTheHoldAndTheReleaseRunsNothing() {
+        bindSafeStop();
         sim.setAButton(true);
         step();
-        CommandScheduler.getInstance().cancelAll(); // what the safe-stop does to the hold
+        assertTrue(hold.isScheduled());
+        sim.setBButton(true);
+        step();
+        assertFalse(hold.isScheduled());
+        sim.setBButton(false);
+        step();
+        assertFalse(hold.isScheduled(), "still held, but it needs a fresh press");
         sim.setAButton(false);
         step();
+        assertEquals(0, releaseRuns);
+    }
+
+    @Test
+    void safeStopAndReleaseInTheSameLoopRunsNothing() {
+        bindSafeStop(); // bound after the hold, so the release is handled first
+        sim.setAButton(true);
+        step();
+        sim.setAButton(false);
+        sim.setBButton(true);
+        step();
+        assertFalse(hold.isScheduled());
         assertEquals(0, releaseRuns);
     }
 }

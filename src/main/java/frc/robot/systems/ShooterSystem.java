@@ -36,6 +36,7 @@ import frc.robot.subsystems.shooter.TurretSubsystem;
 import frc.robot.util.AllianceFlipUtil;
 import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
+import frc.robot.util.PresetShot;
 import frc.robot.util.shooter.FeedGate;
 import frc.robot.util.shooter.FeedSequence;
 import frc.robot.util.shooter.HybridShotTargets;
@@ -101,12 +102,21 @@ public class ShooterSystem {
     private static final double kManualAimToleranceDeg = 2.0;
 
     /**
-     * Manual shot with no tag: the turret and hood go to the given angles and the flywheel to the
-     * given speed (all read live, so dashboard edits apply). The feeder runs only after {@code
-     * feedDelaySeconds} have passed and the flywheel is at speed; if the flywheel never reaches speed
-     * it never feeds.
+     * The crowd shot. It takes a {@link PresetShot} and no plain numbers, so other code cannot shoot
+     * numbers that skip the permission switch and the tested list.
      */
-    public Command manualShot(
+    public Command manualShot(PresetShot shot, double feedDelaySeconds) {
+        return manualShot(
+                shot::turretAngle, shot::hoodAngle, shot::flywheelSpeed, feedDelaySeconds);
+    }
+
+    /**
+     * Manual shot with no tag: the turret and hood go to the given angles and the flywheel to the
+     * given speed, all read every loop. The feeders run only after {@code feedDelaySeconds} have
+     * passed and all three are ready; a requested speed of 0 stops them. When the command ends, for
+     * any reason, both feeders and the flywheel are stopped. Accepts any numbers, so it is not public.
+     */
+    Command manualShot(
             Supplier<Angle> turretAngle,
             Supplier<Angle> hoodAngle,
             Supplier<AngularVelocity> flywheelSpeed,
@@ -145,7 +155,11 @@ public class ShooterSystem {
         return Commands.runOnce(stopFeeders)
                 .andThen(clearKicker())
                 .andThen(Commands.parallel(aimCmd, flywheelCmd, feedCmd))
-                .finallyDo(stopFeeders)
+                .finallyDo(
+                        () -> {
+                            stopFeeders.run();
+                            flywheel.stopMotor();
+                        })
                 .withName("ManualShot");
     }
 

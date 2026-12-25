@@ -102,6 +102,9 @@ dependencies {
 test {
     useJUnitPlatform()
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // A Spark motor controller can be created only once per Java process, so each test class that
+    // builds the real shooter subsystems needs a process of its own.
+    forkEvery = 1
 }
 
 // Simulation configuration (e.g. environment variables).

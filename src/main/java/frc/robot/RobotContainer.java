@@ -60,6 +60,7 @@ import frc.robot.util.DemoShotControls;
 import frc.robot.util.HoldUnlessBlocked;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.ManualShotPresets;
+import frc.robot.util.PresetShot;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
 import frc.robot.util.shooter.ShootingLookupTable;
@@ -379,9 +380,8 @@ public class RobotContainer {
 
         // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
         // they can be tested without hardware.
-        // The preset is read once when the manual shot starts, so D-pad or dashboard edits during a
-        // shot do not move the turret, hood or flywheel while the feeder runs. Release RB to change it.
-        final double[] shot = new double[3];
+        // The preset is taken once per RB press, so D-pad presses during a shot move nothing.
+        final PresetShot presetShot = new PresetShot();
         shotControls =
                 new DemoShotControls(
                         driverController.back(),
@@ -406,27 +406,9 @@ public class RobotContainer {
                                 () -> currentShootMode),
                         // RB is refused while any D-pad direction is pressed in the same update.
                         () -> driverController.getHID().getPOV() != -1,
-                        // RB press: validate and snapshot the selected preset in one step. A refused
-                        // press (uncommissioned, bad value) schedules nothing and moves nothing.
-                        () -> {
-                            var taken = ManualShotPresets.Snapshot.take(ManualShotPresets.selected());
-                            if (taken == null) {
-                                return false;
-                            }
-                            shot[0] = taken.turretDeg();
-                            shot[1] = taken.hoodDeg();
-                            shot[2] = taken.rpm();
-                            Logger.recordOutput("Demo/ManualShot/Preset", taken.preset().name());
-                            return true;
-                        },
-                        // Live interlock while the shot runs: only the commissioning switch.
-                        ManualShotPresets::isCommissioned,
-                        shooterSystem
-                                .manualShot(
-                                        () -> Degrees.of(shot[0]),
-                                        () -> Degrees.of(shot[1]),
-                                        () -> RPM.of(shot[2]),
-                                        0.5));
+                        presetShot::start,
+                        presetShot::isLive,
+                        shooterSystem.manualShot(presetShot, 0.5));
         // LEDs and rumble follow the commands that are actually running.
         Trigger tagShot = new Trigger(shotControls::isTagShotRunning);
         Trigger manualShot = new Trigger(shotControls::isManualShotRunning);

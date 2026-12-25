@@ -12,6 +12,7 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.constants.Constants;
 import frc.robot.subsystems.shooter.FlywheelSubsystem;
 import frc.robot.util.DemoMode;
 import frc.robot.util.DemoShotControls;
@@ -40,7 +41,7 @@ class CrowdShotBindingTest {
     static void buildRobot() throws ReflectiveOperationException {
         assertTrue(HAL.initialize(500, 0));
         SimHooks.pauseTiming();
-        var robot = new RobotContainer();
+        var robot = new RobotContainer(Constants.Mode.REPLAY);
         controls = field(robot, "shotControls", DemoShotControls.class);
         flywheel = field(robot, "flywheelSubsystem", FlywheelSubsystem.class);
     }

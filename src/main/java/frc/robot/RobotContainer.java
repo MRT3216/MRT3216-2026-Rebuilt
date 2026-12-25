@@ -124,6 +124,14 @@ public class RobotContainer {
 
     /** The container for the robot. Contains subsystems, OI devices, and commands. */
     public RobotContainer() {
+        this(Constants.getMode());
+    }
+
+    /**
+     * For tests: {@code REPLAY} builds the robot without cameras or a drivetrain, whose simulation
+     * needs native libraries that the build server cannot load.
+     */
+    RobotContainer(Constants.Mode mode) {
         // Validate RobotMap wiring early at startup and warn if duplicate IDs are
         // found.
         WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
@@ -132,7 +140,7 @@ public class RobotContainer {
         frc.robot.subsystems.vision.VisionConstants.aprilTagLayout.getFieldLength();
         RobotMapValidator.validate();
 
-        switch (Constants.getMode()) {
+        switch (mode) {
             case REAL:
                 {
                     // Real robot, instantiate hardware IO implementations

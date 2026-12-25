@@ -357,13 +357,10 @@ public class RobotContainer {
 
         // Automatic feed sweep: once balls start feeding to the shooter with the intake down, the arm
         // rises slowly to stowed (pausing whenever feeding pauses) to push the last balls into the
-        // spindexer. Only with profiled pivot control on.
-        new Trigger(
-                        () ->
-                                IntakeConstants.Pivot.kUseProfiledControl
-                                        && spindexerSubsystem.isFeeding()
-                                        && intakeSystem.getState() == IntakeSystem.IntakeStates.Deployed)
-                .onTrue(intakeSystem.feedSweep(spindexerSubsystem::isFeeding));
+        // spindexer. Holding intake or eject keeps the arm down. Only with profiled pivot control on.
+        if (IntakeConstants.Pivot.kUseProfiledControl) {
+            intakeSystem.bindAutomaticFeedSweep(spindexerSubsystem::isFeeding);
+        }
     }
 
     /**

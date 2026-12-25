@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
 import frc.robot.util.control.ProfiledMechanismController.Gains;
 import frc.robot.util.control.ProfiledMechanismController.Limits;
 import frc.robot.util.control.ProfiledMechanismController.Output;
@@ -296,5 +297,64 @@ class ProfiledMechanismControllerTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new Limits(1, 1, 12, 1, -1, 0.01, 0.01, 0.1, 0));
+    }
+
+    @Test
+    void noFeedbackWhenTheMechanismIsWhereTheProfileWasAtTheStartOfTheLoop() {
+        // kV and kS are 0, so any output is feedback.
+        var controller =
+                new ProfiledMechanismController(new Gains(0, 0, 0, 0, 60, 5), turretLimits(12));
+        controller.reset(0.0, 0.0);
+        double position = 0.0;
+        double velocity = 0.0;
+        for (int i = 0; i < 10; i++) {
+            Output out = controller.calculate(position, velocity, 90.0 * kDegree, kDt);
+            assertEquals(0.0, out.feedbackVolts(), 1e-9);
+            assertTrue(out.referencePosition() > position);
+            position = out.referencePosition();
+            velocity = out.referenceVelocity();
+        }
+
+        // Half a degree behind and 0.1 rot/s slow pushes forward: 60 * 0.5/360 + 5 * 0.1.
+        Output behind =
+                controller.calculate(position - 0.5 * kDegree, velocity - 0.1, 90.0 * kDegree, kDt);
+        assertEquals(0.58333, behind.feedbackVolts(), 1e-4);
+    }
+
+    @Test
+    void turretGainsSettleWithALateEncoderReading() {
+        // The robot's own turret gains, at 8 V, with readings 25 ms old. kP = 180 swings forever here.
+        Gains gains =
+                new Gains(
+                        TurretConstants.kProfiledS,
+                        TurretConstants.kProfiledV,
+                        TurretConstants.kProfiledA,
+                        0,
+                        TurretConstants.kProfiledP,
+                        TurretConstants.kProfiledD);
+        var controller = new ProfiledMechanismController(gains, turretLimits(8));
+        double goal = 45.0 * kDegree;
+        Plant plant = new Plant(0.25, 3.42, 0.05, 0, 0, 0);
+        int delayMs = 25;
+        double[] positions = new double[delayMs + 1]; // [0] is the oldest
+        double[] velocities = new double[delayMs + 1];
+        double highest = 0.0;
+        double worstLate = 0.0;
+        for (int loop = 0; loop < 150; loop++) {
+            double volts = controller.calculate(positions[0], velocities[0], goal, kDt).volts();
+            for (int ms = 0; ms < 20; ms++) {
+                plant.step(volts, 0.001);
+                System.arraycopy(positions, 1, positions, 0, delayMs);
+                System.arraycopy(velocities, 1, velocities, 0, delayMs);
+                positions[delayMs] = plant.position;
+                velocities[delayMs] = plant.velocity;
+            }
+            highest = Math.max(highest, plant.position);
+            if (loop >= 50) { // after the first second
+                worstLate = Math.max(worstLate, Math.abs(plant.position - goal));
+            }
+        }
+        assertTrue(highest < goal + 9.0 * kDegree, "peak " + highest / kDegree);
+        assertTrue(worstLate < 1.0 * kDegree, "late error " + worstLate / kDegree);
     }
 }

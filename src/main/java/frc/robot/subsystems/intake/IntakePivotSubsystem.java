@@ -199,16 +199,14 @@ public class IntakePivotSubsystem extends SubsystemBase {
 
         // Profiled mode trusts the through-bore, not the 90 deg boot guess above.
         // (Sim has no through-bore, so it keeps the YAMS starting position.)
-        if (Pivot.kUseProfiledControl) {
-            if (RobotBase.isReal()) {
-                double raw = absoluteEncoder.getPosition();
-                trySeed(
-                        raw,
-                        AbsoluteAngle.centered(
-                                raw, Pivot.kAbsoluteZeroRotations, Pivot.kAbsoluteEncoderInverted));
-            } else {
-                positionTrusted = true; // sim starts at the known YAMS starting position
-            }
+        if (RobotBase.isSimulation()) {
+            positionTrusted = true; // sim starts at the known YAMS starting position
+        } else if (Pivot.kUseProfiledControl) {
+            double raw = absoluteEncoder.getPosition();
+            trySeed(
+                    raw,
+                    AbsoluteAngle.centered(
+                            raw, Pivot.kAbsoluteZeroRotations, Pivot.kAbsoluteEncoderInverted));
         }
     }
 
@@ -373,16 +371,24 @@ public class IntakePivotSubsystem extends SubsystemBase {
     /**
      * Profiled move to {@code angle}; finishes once the arm is within tolerance. A move to the deploy
      * stop finishes inside {@link Pivot#kDeployRestBand}, where the arm is left resting on the stop.
+     * If the arm is blocked, the move gives up after {@link Pivot#kProfiledMoveTimeoutSeconds}
+     * instead of pushing forever; check {@link #hasArrived(Angle)} afterwards.
      *
      * @param angle target arm angle
-     * @return a command that ends at the target
+     * @return a command that ends at the target, or at 0 V when it gives up
      */
     public Command profiledMoveTo(Angle angle) {
-        Angle doneBand =
-                angle.in(Rotations) <= deployedRotations() + 1e-6 ? Pivot.kDeployRestBand : kTolerance;
         return profiledHold(angle)
-                .until(() -> isNear(angle, doneBand))
+                .until(() -> hasArrived(angle))
+                .withTimeout(Pivot.kProfiledMoveTimeoutSeconds)
                 .withName("IntakePivot.ProfiledMoveTo");
+    }
+
+    /** True if the arm is where {@link #profiledMoveTo(Angle)} to {@code angle} counts as done. */
+    public boolean hasArrived(Angle angle) {
+        return isNear(
+                angle,
+                angle.in(Rotations) <= deployedRotations() + 1e-6 ? Pivot.kDeployRestBand : kTolerance);
     }
 
     /**

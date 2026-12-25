@@ -73,10 +73,11 @@ class CrowdShotBindingTest {
 
     /** One robot for the class: its motor controllers can be created only once per process. */
     @BeforeAll
-    static void buildRobot() throws ReflectiveOperationException {
+    static void buildRobot() throws ReflectiveOperationException, InterruptedException {
         assertTrue(HAL.initialize(500, 0));
         SimHooks.pauseTiming();
         robot = new RobotContainer(Constants.Mode.REPLAY);
+        waitForPhoenixToFinishStarting();
         controls = field(robot, "shotControls", DemoShotControls.class);
         flywheel = field(robot, "flywheelSubsystem", FlywheelSubsystem.class);
         tagTarget = field(robot, "tagTarget", TagTargetTracker.class);
@@ -104,6 +105,18 @@ class CrowdShotBindingTest {
         turret = field(robot, "turretSubsystem", TurretSubsystem.class);
         field(field(robot, "drive", Drive.class), "modules", Module[].class)[0] =
                 new Module(frontLeft, 0, TunerConstants.FrontLeft);
+    }
+
+    /**
+     * Waits out a fault in CTRE's Phoenix 6 library (seen in 26.3.0), not in the robot code. About 3 s
+     * after its start, a thread of the library sends the motor's current request again. If the robot
+     * code changes the kind of request at that moment (a speed to a stop, for example), the old
+     * request stays on the bus beside the new one, and the simulated flywheel keeps following it. A
+     * program with only CTRE's library does the same. Real time, because the library ignores the
+     * test's paused clock.
+     */
+    private static void waitForPhoenixToFinishStarting() throws InterruptedException {
+        Thread.sleep(5000);
     }
 
     /** The front-left wheel, keeping what the drivetrain last told it. */

@@ -78,6 +78,8 @@ class CrowdShotBindingTest {
         SimHooks.pauseTiming();
         robot = new RobotContainer(Constants.Mode.REPLAY);
         waitForPhoenixToFinishStarting();
+        DemoMode.periodic(); // the first robot loop
+        SimHooks.stepTiming(10.1); // no shooting for this long after the code starts
         controls = field(robot, "shotControls", DemoShotControls.class);
         flywheel = field(robot, "flywheelSubsystem", FlywheelSubsystem.class);
         tagTarget = field(robot, "tagTarget", TagTargetTracker.class);

@@ -3,6 +3,7 @@ package frc.robot.util;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj.RobotController;
+import edu.wpi.first.wpilibj.Timer;
 import frc.robot.constants.Constants;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
@@ -42,6 +43,16 @@ public final class DemoMode {
     private static final LoggedNetworkBoolean allowFast =
             new LoggedNetworkBoolean("Demo/AllowFast", false);
 
+    /**
+     * No shooting and no arming for this long after the robot code starts, in seconds. About 3 s after
+     * its start, CTRE's Phoenix 6 library (26.3.0) can bring back an old motor request if the code
+     * changes the kind of request at that moment, and the flywheel could then ignore its stop.
+     */
+    static final double kStartupWaitSeconds = 10.0;
+
+    /** Time of the first robot loop; NaN until then, which also counts as waiting. */
+    private static double firstLoopSeconds = Double.NaN;
+
     private static boolean shooterArmed = false;
     private static SpeedMode speedMode = SpeedMode.NORMAL;
 
@@ -72,8 +83,15 @@ public final class DemoMode {
         allowFastOverride = open;
     }
 
-    /** Called every robot loop so closing the FAST gate drops FAST even if nothing is driving. */
+    /**
+     * Called every robot loop, enabled or not: starts the start-up wait on the first one, and drops
+     * FAST when its gate closes even if nothing is driving.
+     */
     public static void periodic() {
+        if (Double.isNaN(firstLoopSeconds)) {
+            firstLoopSeconds = Timer.getTimestamp();
+        }
+        Logger.recordOutput("Demo/StartupWait", !startupWaitOver());
         speedMode();
     }
 
@@ -222,9 +240,24 @@ public final class DemoMode {
         return shooterArmed;
     }
 
-    /** Shooting is allowed when demo mode is off, or the driver has armed the shooter. */
+    /** True once the robot code has run for {@link #kStartupWaitSeconds}. */
+    static boolean startupWaitOver() {
+        // A comparison with NaN is false, so shooting stays blocked if the wait never started.
+        return Timer.getTimestamp() - firstLoopSeconds >= kStartupWaitSeconds;
+    }
+
+    /** Test hook: as after a restart of the robot code, before its first loop. */
+    static void restartForTest() {
+        firstLoopSeconds = Double.NaN;
+        shooterArmed = false;
+    }
+
+    /**
+     * Shooting is allowed when demo mode is off, or the driver has armed the shooter. Never during the
+     * wait after the code starts, with demo mode on or off.
+     */
     public static boolean canShoot() {
-        return !isEnabled() || shooterArmed;
+        return startupWaitOver() && (!isEnabled() || shooterArmed);
     }
 
     public static void toggleArmed() {
@@ -239,8 +272,9 @@ public final class DemoMode {
         Logger.recordOutput("Demo/SpeedMode", speedMode.name());
     }
 
+    /** Arms or disarms the shooter. Arming is refused during the wait after the code starts. */
     public static void setArmed(boolean armed) {
-        shooterArmed = armed;
-        Logger.recordOutput("Demo/ShooterArmed", armed);
+        shooterArmed = armed && startupWaitOver();
+        Logger.recordOutput("Demo/ShooterArmed", shooterArmed);
     }
 }

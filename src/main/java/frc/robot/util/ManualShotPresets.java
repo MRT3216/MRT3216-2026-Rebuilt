@@ -1,6 +1,8 @@
 package frc.robot.util;
 
 import edu.wpi.first.math.MathUtil;
+import java.util.EnumMap;
+import java.util.Map;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 import org.littletonrobotics.junction.networktables.LoggedNetworkNumber;
@@ -8,7 +10,9 @@ import org.littletonrobotics.junction.networktables.LoggedNetworkNumber;
 /**
  * Manual (no tag) shot presets for the demo bot, for shots into a crowd. The driver picks SHORT,
  * MEDIUM or FAR on the D-pad and holds RB to shoot. Every value is clamped by hard maximums in code
- * so no dashboard edit can exceed a safe flywheel speed or hood angle.
+ * so no dashboard edit can exceed the maximum flywheel speed or hood angle. The maximums do not
+ * make a shot safe for a crowd: only a person testing the exact values on the robot can, so a preset
+ * runs only with the values it had when someone turned on {@code Demo/ManualShotCommissioned}.
  *
  * <p>PLACEHOLDER values: tune each preset on the robot, starting low. Defaults are deliberately
  * gentle, and SHORT is selected after every disable.
@@ -57,15 +61,28 @@ public final class ManualShotPresets {
             return defaultHood;
         }
 
+        /** The three dashboard values as entered, before clamping. */
+        private Values entered() {
+            return new Values(turretDeg.get(), hoodDeg.get(), rpm.get());
+        }
+
+        /** Test hook: enter dashboard values, as a person would, and read them back. */
+        void setForTest(double turret, double hood, double flywheelRpm) {
+            turretDeg.set(turret);
+            hoodDeg.set(hood);
+            rpm.set(flywheelRpm);
+            turretDeg.periodic();
+            hoodDeg.periodic();
+            rpm.periodic();
+        }
+
         public double turretDeg() {
             return clampTurretDeg(turretDeg.get());
         }
 
         /** False if any of this preset's three dashboard values is NaN or infinite. */
         public boolean valid() {
-            return Double.isFinite(turretDeg.get())
-                    && Double.isFinite(hoodDeg.get())
-                    && Double.isFinite(rpm.get());
+            return entered().finite();
         }
 
         public double rpm() {
@@ -77,10 +94,19 @@ public final class ManualShotPresets {
         }
     }
 
+    /** One preset's dashboard values as entered. */
+    private record Values(double turretDeg, double hoodDeg, double rpm) {
+        boolean finite() {
+            return Double.isFinite(turretDeg) && Double.isFinite(hoodDeg) && Double.isFinite(rpm);
+        }
+    }
+
     /**
      * The preset values are placeholders until someone tunes them on the robot. Until the dashboard
      * switch {@code Demo/ManualShotCommissioned} is turned on, the manual shot asks for 0 RPM, so the
-     * flywheel stays off and nothing is ever fed.
+     * flywheel stays off and nothing is ever fed. Turning it on approves the values each preset has
+     * at that moment. A preset edited afterwards is locked until its old values are back, or the
+     * switch is turned off and on again to approve the new ones.
      */
     private static final LoggedNetworkBoolean commissioned =
             new LoggedNetworkBoolean("Demo/ManualShotCommissioned", false);
@@ -96,14 +122,34 @@ public final class ManualShotPresets {
         return commissionedOverride != null ? commissionedOverride : commissioned.get();
     }
 
-    /** True only when the presets are commissioned and every value of this preset is finite. */
-    public static boolean canRun(Preset preset) {
-        return isCommissioned() && preset.valid();
+    /** The values approved by the last switch-on; empty while the switch is off. */
+    private static final Map<Preset, Values> approved = new EnumMap<>(Preset.class);
+
+    /** Called every robot loop: approves the current values when the switch turns on. */
+    public static void periodic() {
+        if (!isCommissioned()) {
+            approved.clear();
+        } else if (approved.isEmpty()) {
+            for (Preset preset : Preset.values()) {
+                approved.put(preset, preset.entered());
+            }
+        }
+        for (Preset preset : Preset.values()) {
+            Logger.recordOutput("Demo/Preset/" + preset.name() + "/CanRun", canRun(preset));
+        }
     }
 
     /**
-     * The flywheel speed the manual shot may actually request: 0 (no spin-up, no feeding) unless the
-     * presets are commissioned and every value of the preset is a finite number.
+     * True only when the presets are commissioned, this preset still has the values that were
+     * approved, and every one of them is finite.
+     */
+    public static boolean canRun(Preset preset) {
+        return isCommissioned() && preset.valid() && preset.entered().equals(approved.get(preset));
+    }
+
+    /**
+     * The flywheel speed the manual shot may actually request: 0 (no spin-up, no feeding) unless
+     * {@link #canRun(Preset)}.
      */
     public static double effectiveRpm(Preset preset) {
         return canRun(preset) ? preset.rpm() : 0.0;

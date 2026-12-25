@@ -17,7 +17,8 @@ public final class HoldUnlessBlocked {
      * @param button the hold button
      * @param blocked true while the safe-stop is held; a press then does nothing
      * @param hold the command to run while held
-     * @param afterRelease the command to run on release if {@code hold} was still running, or null
+     * @param afterRelease the command to run on release if {@code hold} was still running, or null;
+     *     never runs while {@code blocked}
      */
     public static void bind(
             Trigger button, BooleanSupplier blocked, Command hold, Command afterRelease) {
@@ -33,7 +34,9 @@ public final class HoldUnlessBlocked {
                         () -> {
                             if (hold.isScheduled()) {
                                 hold.cancel();
-                                if (afterRelease != null) {
+                                // Letting go in the same loop as the safe-stop also runs nothing,
+                                // whichever of the two bindings runs first.
+                                if (afterRelease != null && !blocked.getAsBoolean()) {
                                     afterRelease.schedule();
                                 }
                             }

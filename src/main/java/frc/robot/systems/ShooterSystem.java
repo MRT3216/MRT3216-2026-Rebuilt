@@ -124,17 +124,28 @@ public class ShooterSystem {
                                         <= kManualAimToleranceDeg
                                 && Math.abs(hood.getPosition().in(Degrees) - hoodAngle.get().in(Degrees))
                                         <= kManualAimToleranceDeg;
-        var feedCmd =
+        // Decided once per loop, before either feeder runs (a parallel group keeps this order). The
+        // feeders stay scheduled and are sent 0 while not ready: just ending their commands would
+        // leave the motors at their last speed.
+        final boolean[] feed = {false};
+        var decideCmd =
                 Commands.waitSeconds(feedDelaySeconds)
-                        .andThen(
-                                Commands.repeatingSequence(
-                                        Commands.waitUntil(ready),
-                                        spindexer
-                                                .feedShooter()
-                                                .alongWith(kicker.feedShooter())
-                                                .until(() -> !ready.getAsBoolean())));
-        return clearKicker()
+                        .andThen(Commands.run(() -> feed[0] = ready.getAsBoolean()));
+        var feedCmd =
+                Commands.parallel(
+                        decideCmd,
+                        spindexer.feedShooterWhen(() -> feed[0]),
+                        kicker.feedShooterWhen(() -> feed[0]));
+        Runnable stopFeeders =
+                () -> {
+                    feed[0] = false;
+                    spindexer.stopMotor();
+                    kicker.stopMotor();
+                };
+        return Commands.runOnce(stopFeeders)
+                .andThen(clearKicker())
                 .andThen(Commands.parallel(aimCmd, flywheelCmd, feedCmd))
+                .finallyDo(stopFeeders)
                 .withName("ManualShot");
     }
 

@@ -364,6 +364,13 @@ public class ShooterSystem {
                 .withName("InterruptShooting");
     }
 
+    /** Stops the flywheel, kicker and spindexer motors, right now. */
+    public void stopMotors() {
+        flywheel.stopMotor();
+        kicker.stopMotor();
+        spindexer.stopMotor();
+    }
+
     /** Stop flywheel, kicker, and spindexer immediately. */
     public Command stopShooting() {
         return flywheel

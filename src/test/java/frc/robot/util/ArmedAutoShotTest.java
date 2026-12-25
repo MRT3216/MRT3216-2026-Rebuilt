@@ -15,9 +15,12 @@ import org.junit.jupiter.api.Test;
 
 class ArmedAutoShotTest {
     private boolean canShoot;
+    private boolean shotDone;
     private int shotLoops;
     private int shotEnds;
-    private int stops;
+    /** What the shooter motors were last told; they keep it until told otherwise, as on the robot. */
+    private double output;
+
     private Command gated;
 
     private static void step(int loops) {
@@ -35,15 +38,19 @@ class ArmedAutoShotTest {
         DriverStation.refreshData();
         CommandScheduler.getInstance().cancelAll();
         canShoot = false;
+        shotDone = false;
         shotLoops = 0;
         shotEnds = 0;
-        stops = 0;
-        gated =
-                ArmedAutoShot.gate(
-                        () -> canShoot,
-                        Commands.run(() -> shotLoops++).finallyDo(() -> shotEnds++),
-                        Commands.runOnce(() -> stops++));
-        CommandScheduler.getInstance().schedule(gated);
+        output = 0.0;
+        Command shot =
+                Commands.run(
+                                () -> {
+                                    shotLoops++;
+                                    output = 1.0;
+                                })
+                        .until(() -> shotDone)
+                        .finallyDo(() -> shotEnds++);
+        gated = new ArmedAutoShot(() -> canShoot, shot, () -> output = 0.0);
     }
 
     @AfterEach
@@ -54,41 +61,89 @@ class ArmedAutoShotTest {
         DriverStation.refreshData();
     }
 
+    private void start() {
+        CommandScheduler.getInstance().schedule(gated);
+    }
+
     @Test
     void disarmedNeverShootsAndKeepsItsPlaceInTheAuto() {
+        start();
         step(50);
         assertEquals(0, shotLoops);
         assertTrue(gated.isScheduled(), "ending early would make the auto drive on too soon");
     }
 
     @Test
-    void armedShoots() {
-        canShoot = true;
-        step(5);
-        assertTrue(shotLoops > 0);
-        assertEquals(0, stops);
+    void waitingToBeArmedStopsAMotorAnEarlierCommandLeftRunning() {
+        output = 1.0;
+        start();
+        assertEquals(0.0, output, "stopped at the takeover");
+        output = 1.0;
+        step(1);
+        assertEquals(0.0, output, "and on every loop of the wait");
     }
 
     @Test
-    void armingDuringTheWaitStartsTheShot() {
-        step(5);
+    void armedShootsFromTheFirstLoop() {
         canShoot = true;
+        start();
         step(5);
-        assertTrue(shotLoops > 0);
+        assertEquals(5, shotLoops);
+        assertEquals(1.0, output);
     }
 
     @Test
-    void disarmingStopsTheShooterAndArmingAgainDoesNotRestartIt() {
+    void armingDuringTheWaitStartsTheShotThatLoop() {
+        start();
+        step(5);
         canShoot = true;
+        step(1);
+        assertEquals(1, shotLoops);
+    }
+
+    @Test
+    void theLoopThatDisarmsRunsNoShotAndStopsTheMotors() {
+        canShoot = true;
+        start();
         step(5);
         canShoot = false;
-        step(3);
+        step(1);
+        assertEquals(5, shotLoops);
         assertEquals(1, shotEnds);
-        assertEquals(1, stops);
-        int loopsWhenStopped = shotLoops;
+        assertEquals(0.0, output);
+    }
+
+    @Test
+    void armingAgainDoesNotRestartTheShot() {
+        canShoot = true;
+        start();
+        step(5);
+        canShoot = false;
+        step(1);
         canShoot = true;
         step(20);
-        assertEquals(loopsWhenStopped, shotLoops);
+        assertEquals(5, shotLoops);
+        assertEquals(1, shotEnds);
+        assertEquals(0.0, output);
         assertTrue(gated.isScheduled());
+    }
+
+    @Test
+    void endOfTheAutosTimerOrTheShotItselfStopsTheMotors() {
+        canShoot = true;
+        start();
+        step(5);
+        gated.cancel();
+        assertEquals(1, shotEnds);
+        assertEquals(0.0, output);
+
+        start();
+        step(5);
+        shotDone = true;
+        step(1);
+        assertEquals(2, shotEnds);
+        assertEquals(0.0, output);
+        step(5);
+        assertEquals(10, shotLoops - 1, "the finishing loop runs once, then nothing");
     }
 }

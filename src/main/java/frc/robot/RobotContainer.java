@@ -245,7 +245,7 @@ public class RobotContainer {
 
     /** Hub shot for autos. In demo mode it waits for the driver to arm, like every other shot. */
     private Command autoShot() {
-        return ArmedAutoShot.gate(
+        return new ArmedAutoShot(
                 DemoMode::canShoot,
                 shooterSystem.aimAndShoot(
                         drive,
@@ -253,7 +253,7 @@ public class RobotContainer {
                         3,
                         ShootingLookupTable.Mode.HUB,
                         () -> currentShootMode),
-                shooterSystem.stopShooting());
+                shooterSystem::stopMotors);
     }
 
     /** Pick a manual preset and give a short rumble tick as confirmation. */
@@ -386,6 +386,10 @@ public class RobotContainer {
         final java.util.function.Supplier<edu.wpi.first.math.geometry.Translation3d> demoTarget =
                 this::demoTarget;
 
+        // A YAMS speed or duty-cycle command leaves its motor running when it ends, and the default
+        // stop command runs only one loop later. So every command below that runs the shooter or the
+        // intake also stops those motors itself, in the loop it ends.
+
         // Shot-button rules (Back, RT, LT, RB, and B winning over them) live in DemoShotControls so
         // they can be tested without hardware.
         // The preset is taken once per RB press, so D-pad presses during a shot move nothing.
@@ -400,12 +404,14 @@ public class RobotContainer {
                         DemoMode::canShoot,
                         tagTarget::hasTarget,
                         DemoMode::toggleArmed,
-                        shooterSystem.hybridAimAndShoot(
-                                drive,
-                                demoTarget,
-                                3,
-                                ShootingLookupTable.Mode.HUB,
-                                () -> currentShootMode),
+                        shooterSystem
+                                .hybridAimAndShoot(
+                                        drive,
+                                        demoTarget,
+                                        3,
+                                        ShootingLookupTable.Mode.HUB,
+                                        () -> currentShootMode)
+                                .finallyDo(shooterSystem::stopMotors),
                         shooterSystem.hybridAim(
                                 drive,
                                 demoTarget,
@@ -430,17 +436,22 @@ public class RobotContainer {
                 .onTrue(selectPreset(ManualShotPresets.Preset.MEDIUM));
         driverController.povUp().onTrue(selectPreset(ManualShotPresets.Preset.FAR));
 
-        // B: safe-stop. Disarms, stops the flywheel, kicker, spindexer and intake, and cancels any shot.
+        // B: safe-stop. In the loop of the press it disarms, ends every shooter and intake command and
+        // stops those motors. The shooter and intake fall back to their idle default commands.
         driverController
                 .b()
                 .onTrue(
-                        Commands.runOnce(() -> DemoMode.setArmed(false))
-                                .andThen(shooterSystem.stopShooting())
-                                // Also ends intake (LB), agitate (A) and eject (Y): the rollers and
-                                // pivot fall back to their idle default commands.
-                                .andThen(
-                                        Commands.runOnce(
-                                                () -> {}, intakeRollersSubsystem, intakePivotSubsystem))
+                        Commands.runOnce(
+                                        () -> {
+                                            DemoMode.setArmed(false);
+                                            shooterSystem.stopMotors();
+                                            intakeSystem.stopMotors();
+                                        },
+                                        flywheelSubsystem,
+                                        kickerSubsystem,
+                                        spindexerSubsystem,
+                                        intakeRollersSubsystem,
+                                        intakePivotSubsystem)
                                 .withName("SafeStop"));
 
         // LEDs: show armed state, tag in view, aiming, manual shot and low battery.
@@ -478,12 +489,19 @@ public class RobotContainer {
         HoldUnlessBlocked.bind(
                 driverController.leftBumper(),
                 driverController.b(),
-                intakeSystem.runIntake(),
+                intakeSystem.runIntake().finallyDo(intakeSystem::stopMotors),
                 null);
         // Started only by a fresh Y press while B is up, so releasing B (safe-stop) with Y still
         // held never restarts the eject or the unjam.
         final Command ejectAndUnjam =
-                intakeSystem.runEject().alongWith(shooterSystem.clearShooterSystem());
+                intakeSystem
+                        .runEject()
+                        .alongWith(shooterSystem.clearShooterSystem())
+                        .finallyDo(
+                                () -> {
+                                    intakeSystem.stopMotors();
+                                    shooterSystem.stopMotors();
+                                });
         driverController
                 .y()
                 .onTrue(
@@ -499,8 +517,8 @@ public class RobotContainer {
         HoldUnlessBlocked.bind(
                 driverController.a(),
                 driverController.b(),
-                intakeSystem.runAgitate(),
-                intakeSystem.runDeploy());
+                intakeSystem.runAgitate().finallyDo(intakeSystem::stopMotors),
+                intakeSystem.runDeploy().finallyDo(intakePivotSubsystem::stopMotor));
 
         // X: speed mode. SLOW and NORMAL toggle; FAST joins the cycle only when the
         // Demo/AllowFast dashboard switch is on. Resets to NORMAL on disable.

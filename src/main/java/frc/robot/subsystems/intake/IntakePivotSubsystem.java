@@ -457,6 +457,12 @@ public class IntakePivotSubsystem extends SubsystemBase {
         return Pivot.kDeployedAngle.in(Rotations);
     }
 
+    /** Disables closed-loop control and sets the motor to zero output, right now. */
+    public void stopMotor() {
+        smartMotor.stopClosedLoopController();
+        smartMotor.setDutyCycle(0);
+    }
+
     private void resetProfile() {
         smartMotor.stopClosedLoopController();
         profiled.reset(

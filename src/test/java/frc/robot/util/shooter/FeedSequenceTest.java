@@ -243,6 +243,7 @@ class FeedSequenceTest {
         shot = shot(8.0, false);
         step();
         assertEquals(0.0, spindexerOut);
+        assertEquals(0.0, kickerOut);
     }
 
     @Test

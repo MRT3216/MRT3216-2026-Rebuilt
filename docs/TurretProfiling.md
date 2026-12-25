@@ -41,6 +41,31 @@ backlash or real gains, so the bench test below is still needed on the robot.
 After the shot-on-the-fly fixes (PR 24) and crowd shot (PR 23) merge, their own test plans add the
 feed-gate, tag-shot and B safe-stop checks in sim.
 
+## Turret test (one button)
+
+Needs `Constants.tuningMode = true` (local copy only). It works with `kUseProfiledControl` off, so
+the buttons keep the old control while you tune the new one.
+
+1. Robot on blocks, shooter disarmed, no balls, hands clear: the turret turns on its own, from about
+   -80 to +145 deg. Open the **Turret** tab in Elastic. **Angle known** must be a check mark.
+2. Enable teleop and **hold Back** on the driver controller for about 25 seconds. Letting go, or
+   disabling, sets 0 V, and the turret stays where it is until the next turret button.
+3. First it measures: three slow ramps and four short steps, 2 V at most. The **Suggest** tiles then
+   show kS, kV, kA and kP. **Fit error** should be under 1 deg; if it is not, run it again.
+4. Then it moves to +45, -45, +90 and 0 deg with the gains in the boxes, and scores those moves.
+5. Type the suggested gains into the boxes and hold Back again. **What to change next** says one
+   thing to change. Repeat until it says Good. **Run before** keeps the last score to compare.
+6. Copy the values into `TurretConstants` (`kProfiledS`, `kProfiledV`, `kProfiledA`, `kProfiledP`).
+   Nothing typed on the dashboard is saved: it is gone when the robot restarts.
+
+The test never changes a gain itself. It stops with the reason on the dashboard if the turret does
+not move, moves the wrong way, stops partway, passes a travel limit or its angle is not known.
+The set moves are planned slower than a real snap, because the 2 V cap could not hold full speed:
+check full-speed moves again after raising the cap (step 5 below).
+
+In simulation the turret has no friction, so it suggests kS near 0. That is right for the simulator
+and wrong for the robot: use only numbers measured on the robot.
+
 ## Bench test (robot on blocks, shooter disarmed, no balls)
 
 1. Boot and check `Shooter/Turret/CRT/Status` is a solve and `Shooter/Turret/angle` matches the
@@ -48,7 +73,7 @@ feed-gate, tag-shot and B safe-stop checks in sim.
    binding. Brake it and rock the ring to estimate backlash in degrees.
 2. Set the flag true (cap 2 V). Enable: turret holds 0 deg. D-pad snaps (0, +/-45, +/-90) move the
    right way and stop at the soft limits (-90 / +155 deg).
-3. SysId (quasistatic 0.5 V/s, dynamic 3 V, inside the soft limits) for kS, kV, kA.
+3. Run the turret test below for kS, kV, kA and a starting kP.
 4. kP = 0: `ReferenceDeg` and `Shooter/Turret/angle` overlay within a few degrees on a 90 deg snap.
    Then kP until a 45 deg snap settles within 1 deg in 0.3 s with under 2 deg overshoot.
 5. Raise the cap to 8-10 V in steps, then the profile limits if moves feel slow. If the turret swings

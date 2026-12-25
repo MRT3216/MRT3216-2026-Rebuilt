@@ -3,6 +3,7 @@ package frc.robot.subsystems.intake;
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Degrees;
 import static edu.wpi.first.units.Units.DegreesPerSecond;
+import static edu.wpi.first.units.Units.DegreesPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Rotations;
 import static edu.wpi.first.units.Units.RotationsPerSecond;
 import static edu.wpi.first.units.Units.RotationsPerSecondPerSecond;
@@ -42,6 +43,7 @@ import frc.robot.constants.RobotMap;
 import frc.robot.subsystems.intake.IntakeConstants.Pivot;
 import frc.robot.util.control.AbsoluteAngle;
 import frc.robot.util.control.FeedSweep;
+import frc.robot.util.control.LiveGains;
 import frc.robot.util.control.ProfiledMechanismController;
 import java.util.function.BooleanSupplier;
 import org.littletonrobotics.junction.AutoLog;
@@ -142,7 +144,31 @@ public class IntakePivotSubsystem extends SubsystemBase {
                             Degrees.of(20).in(Rotations),
                             -Pivot.kHorizontalAngle.in(Rotations)));
 
+    /** The profiled controller's gains and the feed sweep, typed on the dashboard in tuning mode. */
+    private final LiveGains liveGains =
+            new LiveGains("Intake", Constants.tuningMode)
+                    .add("kS", Pivot.kProfiledS, 0.0, 1.5)
+                    .add("kG", Pivot.kProfiledG, 0.0, 1.5)
+                    .add("kV", Pivot.kProfiledV, 0.5, 8.0)
+                    .add("kA", Pivot.kProfiledA, 0.0, 0.5)
+                    .add("kP", Pivot.kProfiledP, 0.0, 150.0)
+                    .add("kD", Pivot.kProfiledD, 0.0, 5.0)
+                    .add(
+                            "MaxSpeed",
+                            Pivot.kProfiledMaxVelocity.in(DegreesPerSecond),
+                            10.0,
+                            Pivot.kProfiledMaxVelocity.in(DegreesPerSecond))
+                    .add(
+                            "MaxAccel",
+                            Pivot.kProfiledMaxAccel.in(DegreesPerSecondPerSecond),
+                            50.0,
+                            Pivot.kProfiledMaxAccel.in(DegreesPerSecondPerSecond))
+                    .add("SweepSeconds", Pivot.kSweepRiseSeconds, 1.0, 15.0);
+
     private static final double kLoopSeconds = 0.02;
+
+    /** Last loop's profile position, for logging how far the arm is from its plan. */
+    private double previousReferenceDeg = Double.NaN;
 
     /**
      * Possible arm travel (hard stops plus 5 deg). A through-bore reading outside it is not trusted.
@@ -196,6 +222,11 @@ public class IntakePivotSubsystem extends SubsystemBase {
                         .withStartingPosition(Degrees.of(90))
                         .withHardLimit(Degrees.of(0), Degrees.of(90));
         intakePivot = new Arm(intakePivotConfig);
+        Logger.recordOutput("Intake/Pivot/Profiled/Enabled", Pivot.kUseProfiledControl);
+        // So the dashboard graphs have a line before the first move.
+        Logger.recordOutput("Intake/Pivot/Profiled/ErrorDeg", 0.0);
+        Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
+        liveGains.log();
 
         // Profiled mode trusts the through-bore, not the 90 deg boot guess above.
         // (Sim has no through-bore, so it keeps the YAMS starting position.)
@@ -248,7 +279,14 @@ public class IntakePivotSubsystem extends SubsystemBase {
     public void periodic() {
         updateInputs();
         Logger.processInputs("Intake/Pivot", intakePivotInputs);
+        Logger.recordOutput("Intake/Pivot/PositionDegrees", intakePivotInputs.angle.in(Degrees));
         intakePivot.updateTelemetry();
+        if (Constants.tuningMode) {
+            if (liveGains.update()) {
+                applyLiveGains();
+            }
+            liveGains.log();
+        }
 
         // While disabled and still, keep the motor encoder matched to the through-bore so slips
         // against the hard stops never carry into the next enable.
@@ -262,20 +300,28 @@ public class IntakePivotSubsystem extends SubsystemBase {
                                                 - intakePivotInputs.angle.in(Degrees))
                                 > 1.0)) {
             trySeed(
-                    intakePivotInputs.absoluteRawRotations,
-                    intakePivotInputs.absoluteAngle.in(Rotations));
+                    intakePivotInputs.absoluteRawRotations, intakePivotInputs.absoluteAngle.in(Rotations));
         }
         Logger.recordOutput("Intake/Pivot/Profiled/PositionTrusted", positionTrusted);
+    }
+
+    private void applyLiveGains() {
+        profiled.setGains(
+                new ProfiledMechanismController.Gains(
+                        liveGains.get("kS"),
+                        liveGains.get("kV"),
+                        liveGains.get("kA"),
+                        liveGains.get("kG"),
+                        liveGains.get("kP"),
+                        liveGains.get("kD")));
+        profiled.setProfileLimits(liveGains.get("MaxSpeed") / 360.0, liveGains.get("MaxAccel") / 360.0);
     }
 
     /** Seed the motor encoder from the through-bore, only if the reading is plausible. */
     private void trySeed(double rawRotations, double angleRotations) {
         boolean plausible =
                 AbsoluteAngle.isPlausible(
-                        rawRotations,
-                        angleRotations,
-                        kPlausibleMin.in(Rotations),
-                        kPlausibleMax.in(Rotations));
+                        rawRotations, angleRotations, kPlausibleMin.in(Rotations), kPlausibleMax.in(Rotations));
         Logger.recordOutput("Intake/Pivot/Profiled/SeedRejected", !plausible);
         if (!plausible) {
             return;
@@ -288,6 +334,7 @@ public class IntakePivotSubsystem extends SubsystemBase {
     /** Zero output; used when a profiled command ends or is interrupted. */
     private void stopOutput() {
         smartMotor.setVoltage(Volts.of(0));
+        Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", 0.0);
     }
 
     @Override
@@ -355,8 +402,8 @@ public class IntakePivotSubsystem extends SubsystemBase {
 
     /**
      * Profiled move to {@code angle}, then hold it. When the goal is the deploy stop and the arm is
-     * already within {@link Pivot#kDeployRestBand} of it, the arm rests on the stop at 0 V instead
-     * of fighting it.
+     * already within {@link Pivot#kDeployRestBand} of it, the arm rests on the stop at 0 V instead of
+     * fighting it.
      *
      * @param angle target arm angle
      * @return a command that never ends on its own
@@ -399,16 +446,17 @@ public class IntakePivotSubsystem extends SubsystemBase {
      * @return a command that holds the top once the sweep finishes and never ends on its own
      */
     public Command feedSweep(BooleanSupplier feeding) {
-        FeedSweep sweep =
-                new FeedSweep(
-                        deployedRotations(),
-                        Pivot.kStowedAngle.in(Rotations),
-                        Pivot.kSweepRiseSeconds,
-                        Pivot.kSweepWiggleAmplitude.in(Rotations),
-                        Pivot.kSweepWiggleHz);
         return startRun(
                         () -> {
                             resetProfile();
+                            // Built at each start so a sweep time typed on the dashboard is used.
+                            sweep =
+                                    new FeedSweep(
+                                            deployedRotations(),
+                                            Pivot.kStowedAngle.in(Rotations),
+                                            liveGains.get("SweepSeconds"),
+                                            Pivot.kSweepWiggleAmplitude.in(Rotations),
+                                            Pivot.kSweepWiggleHz);
                             sweep.reset(intakePivotInputs.angle.in(Rotations));
                         },
                         () -> {
@@ -422,6 +470,9 @@ public class IntakePivotSubsystem extends SubsystemBase {
                 .withName("IntakePivot.FeedSweep");
     }
 
+    /** The running feed sweep; only one command can own the arm, so one is enough. */
+    private FeedSweep sweep;
+
     private static double deployedRotations() {
         return Pivot.kDeployedAngle.in(Rotations);
     }
@@ -429,8 +480,8 @@ public class IntakePivotSubsystem extends SubsystemBase {
     private void resetProfile() {
         smartMotor.stopClosedLoopController();
         profiled.reset(
-                intakePivotInputs.angle.in(Rotations),
-                intakePivotInputs.velocity.in(RotationsPerSecond));
+                intakePivotInputs.angle.in(Rotations), intakePivotInputs.velocity.in(RotationsPerSecond));
+        previousReferenceDeg = Double.NaN;
     }
 
     private void driveProfiled(double goalRotations, double goalVelocity) {
@@ -468,6 +519,12 @@ public class IntakePivotSubsystem extends SubsystemBase {
         Logger.recordOutput("Intake/Pivot/Profiled/AppliedVolts", volts);
         Logger.recordOutput("Intake/Pivot/Profiled/Resting", resting);
         Logger.recordOutput("Intake/Pivot/Profiled/AtGoal", out.atGoal());
+        // Compared with last loop's plan, because the reading is from the start of this loop.
+        double positionDeg = position * 360.0;
+        Logger.recordOutput(
+                "Intake/Pivot/Profiled/ErrorDeg",
+                positionDeg - (Double.isNaN(previousReferenceDeg) ? positionDeg : previousReferenceDeg));
+        previousReferenceDeg = out.referencePosition() * 360.0;
     }
 
     // endregion

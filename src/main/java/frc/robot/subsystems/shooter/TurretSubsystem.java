@@ -3,6 +3,7 @@ package frc.robot.subsystems.shooter;
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Degrees;
 import static edu.wpi.first.units.Units.DegreesPerSecond;
+import static edu.wpi.first.units.Units.DegreesPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Rotations;
 import static edu.wpi.first.units.Units.RotationsPerSecond;
 import static edu.wpi.first.units.Units.RotationsPerSecondPerSecond;
@@ -60,7 +61,11 @@ import frc.robot.constants.Constants;
 import frc.robot.constants.RobotMap;
 import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
 import frc.robot.util.control.GoalVelocityEstimator;
+import frc.robot.util.control.LiveGains;
+import frc.robot.util.control.MotionFit;
+import frc.robot.util.control.MoveScore;
 import frc.robot.util.control.ProfiledMechanismController;
+import frc.robot.util.control.TurretTuningTest;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.AutoLog;
@@ -177,6 +182,41 @@ public class TurretSubsystem extends SubsystemBase {
                             Degrees.of(30).in(Rotations),
                             0.0));
 
+    /** The profiled controller's gains, typed on the dashboard in tuning mode. */
+    private final LiveGains liveGains =
+            new LiveGains("Turret", Constants.tuningMode)
+                    .add("kS", TurretConstants.kProfiledS, 0.0, 1.5)
+                    .add("kV", TurretConstants.kProfiledV, 0.5, 8.0)
+                    .add("kA", TurretConstants.kProfiledA, 0.0, 0.5)
+                    .add("kP", TurretConstants.kProfiledP, 0.0, 150.0)
+                    .add("kD", TurretConstants.kProfiledD, 0.0, 5.0)
+                    .add(
+                            "MaxSpeed",
+                            TurretConstants.kProfiledMaxVelocity.in(DegreesPerSecond),
+                            10.0,
+                            TurretConstants.kProfiledMaxVelocity.in(DegreesPerSecond))
+                    .add(
+                            "MaxAccel",
+                            TurretConstants.kProfiledMaxAccel.in(DegreesPerSecondPerSecond),
+                            50.0,
+                            TurretConstants.kProfiledMaxAccel.in(DegreesPerSecondPerSecond));
+
+    private final TurretTuningTest tuningTest =
+            new TurretTuningTest(
+                    new TurretTuningTest.Config(
+                            kSoftLimitMin.in(Degrees),
+                            kSoftLimitMax.in(Degrees),
+                            TurretConstants.kTestVolts,
+                            kLoopSeconds,
+                            TurretConstants.kProfiledV,
+                            TurretConstants.kProfiledA));
+
+    private double testAcceleration = 0.0;
+    private double testKS = 0.0;
+    private boolean testWasMoving = false;
+    private String testGainsText = "";
+    private String lastMovesText = "Not run yet";
+
     private final GoalVelocityEstimator goalVelocity =
             new GoalVelocityEstimator(
                     TurretConstants.kTrackingMaxStep.in(Rotations),
@@ -190,6 +230,9 @@ public class TurretSubsystem extends SubsystemBase {
      * trusted to start at {@code kStartingPosition}. Profiled output is 0 V otherwise.
      */
     private boolean positionTrusted = false;
+
+    /** Last loop's profile position, for logging how far the turret is from its plan. */
+    private double previousReferenceDeg = Double.NaN;
 
     /** Goal of the running profiled command, for {@link #getTarget()} and logging. */
     private Angle profiledGoal = null;
@@ -231,12 +274,14 @@ public class TurretSubsystem extends SubsystemBase {
         // Encoder 2: PWM absolute encoder on RoboRIO DIO (10T pinion).
         // Falls back to kStartingPosition if CRT is disabled or the solve fails.
         Angle startingPosition = kStartingPosition;
-        positionTrusted = TurretPositionTrust.trustStartingPosition(kUseCRT, false, RobotBase.isSimulation());
+        positionTrusted =
+                TurretPositionTrust.trustStartingPosition(kUseCRT, false, RobotBase.isSimulation());
 
         if (kUseCRT) {
             Optional<Angle> crtResult = attemptCRTSolve();
             positionTrusted =
-                    TurretPositionTrust.trustStartingPosition(true, crtResult.isPresent(), RobotBase.isSimulation());
+                    TurretPositionTrust.trustStartingPosition(
+                            true, crtResult.isPresent(), RobotBase.isSimulation());
             if (crtResult.isPresent()) {
                 startingPosition = crtResult.get();
             } else if (!RobotBase.isSimulation()) {
@@ -270,6 +315,15 @@ public class TurretSubsystem extends SubsystemBase {
         Logger.recordOutput("Shooter/Turret/CRT/ErrorRot", crtErrorRot);
         Logger.recordOutput("Shooter/Turret/CRT/Iterations", crtIterations);
         Logger.recordOutput("Shooter/Turret/CRT/Enabled", kUseCRT);
+
+        Logger.recordOutput("Shooter/Turret/Profiled/Enabled", TurretConstants.kUseProfiledControl);
+        Logger.recordOutput("Shooter/Turret/Profiled/PositionTrusted", positionTrusted);
+        // So the dashboard graphs have a line before the first move.
+        Logger.recordOutput("Shooter/Turret/Profiled/ErrorDeg", 0.0);
+        Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", 0.0);
+        Logger.recordOutput("Shooter/Turret/Test/PreviousMoves", "Not run yet");
+        liveGains.log();
+        logTest();
     }
 
     /**
@@ -426,6 +480,25 @@ public class TurretSubsystem extends SubsystemBase {
         updateInputs();
         Logger.processInputs("Shooter/Turret", turretInputs);
         turret.updateTelemetry();
+        // Gains are held still while the test runs, so its score belongs to one set of numbers.
+        if (Constants.tuningMode && !tuningTest.isRunning()) {
+            if (liveGains.update()) {
+                applyLiveGains();
+            }
+            liveGains.log();
+        }
+    }
+
+    private void applyLiveGains() {
+        profiled.setGains(
+                new ProfiledMechanismController.Gains(
+                        liveGains.get("kS"),
+                        liveGains.get("kV"),
+                        liveGains.get("kA"),
+                        0.0,
+                        liveGains.get("kP"),
+                        liveGains.get("kD")));
+        profiled.setProfileLimits(liveGains.get("MaxSpeed") / 360.0, liveGains.get("MaxAccel") / 360.0);
     }
 
     /** Advance the turret simulation model by one simulation tick. */
@@ -446,11 +519,11 @@ public class TurretSubsystem extends SubsystemBase {
      * <h4>Why position-aware?</h4>
      *
      * The shot solver ({@link frc.robot.util.shooter.HybridTurretUtil}) computes a robot-relative
-     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Anubis's turret only
-     * reaches −90° to +155° (soft limits), so part of that range is unreachable: the drivetrain
-     * heading assist keeps the target inside the window, and this method clamps to the nearest
-     * limit otherwise. Choosing the candidate nearest the current position matters when a target
-     * crosses ±180°: +170° and −190° are the same direction, and only one may be reachable.
+     * azimuth via {@code atan2}, which returns values in (−180°, 180°]. Anubis's turret only reaches
+     * −90° to +155° (soft limits), so part of that range is unreachable: the drivetrain heading
+     * assist keeps the target inside the window, and this method clamps to the nearest limit
+     * otherwise. Choosing the candidate nearest the current position matters when a target crosses
+     * ±180°: +170° and −190° are the same direction, and only one may be reachable.
      *
      * <h4>Algorithm</h4>
      *
@@ -596,25 +669,32 @@ public class TurretSubsystem extends SubsystemBase {
                         () -> {
                             smartMotor.stopClosedLoopController();
                             goalVelocity.reset();
-                            profiled.reset(
-                                    turretInputs.angle.in(Rotations),
-                                    turretInputs.velocity.in(RotationsPerSecond));
+                            resetProfile();
                         },
                         () -> driveProfiled(wrapAngle(angle.get())))
                 .finallyDo(
                         () -> {
-                            smartMotor.setVoltage(Volts.of(0));
+                            applyVolts(0);
                             profiledGoal = null;
                         })
                 .withName("Turret.ProfiledTrack");
     }
 
+    private void resetProfile() {
+        profiled.reset(turretInputs.angle.in(Rotations), turretInputs.velocity.in(RotationsPerSecond));
+        previousReferenceDeg = Double.NaN;
+    }
+
+    private void applyVolts(double volts) {
+        smartMotor.setVoltage(Volts.of(volts));
+        Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", volts);
+    }
+
     private void driveProfiled(Angle wrappedGoal) {
         profiledGoal = wrappedGoal;
         if (!positionTrusted) {
-            smartMotor.setVoltage(Volts.of(0));
+            applyVolts(0);
             Logger.recordOutput("Shooter/Turret/Profiled/PositionTrusted", false);
-            Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", 0.0);
             return;
         }
         double goal = wrappedGoal.in(Rotations);
@@ -626,7 +706,7 @@ public class TurretSubsystem extends SubsystemBase {
                         goal,
                         goalRate,
                         kLoopSeconds);
-        smartMotor.setVoltage(Volts.of(out.volts()));
+        applyVolts(out.volts());
 
         Logger.recordOutput("Shooter/Turret/Profiled/PositionTrusted", true);
         Logger.recordOutput("Shooter/Turret/Profiled/GoalDeg", out.goalPosition() * 360.0);
@@ -636,8 +716,177 @@ public class TurretSubsystem extends SubsystemBase {
                 "Shooter/Turret/Profiled/ReferenceVelocityDegPerSec", out.referenceVelocity() * 360.0);
         Logger.recordOutput("Shooter/Turret/Profiled/FeedforwardVolts", out.feedforwardVolts());
         Logger.recordOutput("Shooter/Turret/Profiled/FeedbackVolts", out.feedbackVolts());
-        Logger.recordOutput("Shooter/Turret/Profiled/AppliedVolts", out.volts());
         Logger.recordOutput("Shooter/Turret/Profiled/AtGoal", out.atGoal());
+        // Compared with last loop's plan, because the reading is from the start of this loop.
+        Logger.recordOutput(
+                "Shooter/Turret/Profiled/ErrorDeg",
+                turretInputs.angle.in(Degrees)
+                        - (Double.isNaN(previousReferenceDeg)
+                                ? turretInputs.angle.in(Degrees)
+                                : previousReferenceDeg));
+        previousReferenceDeg = out.referencePosition() * 360.0;
+    }
+
+    // endregion
+
+    // region Tuning test
+
+    /**
+     * Tuning test for the profiled controller: measure friction and motor gains, then run four set
+     * moves and score them. Bind it to a held button, with {@link #stayStopped()} on release: letting
+     * go, or disabling the robot, sets 0 V. After the last move, or after the test stopped itself, it
+     * keeps 0 V while the button is still held, so the turret never starts back to its stow angle. It
+     * works with {@link TurretConstants#kUseProfiledControl} off and never changes a gain. See
+     * docs/TurretProfiling.md.
+     *
+     * <p>Voltage is limited to {@link TurretConstants#kTestVolts} while measuring and to the profiled
+     * controller's cap during the moves. Measuring stays inside the soft limits, and the test stops
+     * itself if the turret does not do what it was told.
+     *
+     * @param mode which parts to run, read when the button is pressed
+     * @return a command that runs until it is interrupted
+     */
+    public Command tuningTest(Supplier<TurretTuningTest.Mode> mode) {
+        return startRun(() -> startTest(mode.get()), this::runTest)
+                .finallyDo(this::endTest)
+                .withName("Turret.TuningTest");
+    }
+
+    /**
+     * Keep the turret motor at 0 V until another turret command or a disable, instead of letting the
+     * default command drive it back to the stow angle.
+     */
+    public Command stayStopped() {
+        return startRun(smartMotor::stopClosedLoopController, () -> applyVolts(0))
+                .withName("Turret.StayStopped");
+    }
+
+    private void startTest(TurretTuningTest.Mode mode) {
+        smartMotor.stopClosedLoopController();
+        applyVolts(0);
+        testWasMoving = false;
+        // The set moves must be possible at the voltage cap, or they would score the cap and not the
+        // gains: plan them at 70% of the speed the cap can hold.
+        double spareVolts = profiled.getMaxVolts() - liveGains.get("kS");
+        double speed =
+                Math.min(
+                        liveGains.get("MaxSpeed"),
+                        Math.max(10.0, 0.7 * spareVolts / liveGains.get("kV") * 360.0));
+        double acceleration = Math.min(liveGains.get("MaxAccel"), speed / 0.1);
+        profiled.setProfileLimits(speed / 360.0, acceleration / 360.0);
+        testAcceleration = acceleration;
+        testKS = liveGains.get("kS");
+        testGainsText = String.format("kP %s, kS %s, accel %.0f", show("kP"), show("kS"), acceleration);
+        if (mode != TurretTuningTest.Mode.MEASURE) {
+            Logger.recordOutput("Shooter/Turret/Test/PreviousMoves", lastMovesText);
+        }
+        tuningTest.start(mode, speed, acceleration);
+        if (!positionTrusted) {
+            tuningTest.fail("turret position not known, check the two turret encoders");
+            finishTest();
+            return;
+        }
+        logTest();
+    }
+
+    private void runTest() {
+        if (!tuningTest.isRunning()) {
+            applyVolts(0);
+            return;
+        }
+        TurretTuningTest.Action action = tuningTest.update(turretInputs.angle.in(Degrees));
+        boolean moving = action.kind() == TurretTuningTest.Kind.GOAL;
+        if (moving) {
+            if (!testWasMoving) {
+                goalVelocity.reset();
+                resetProfile();
+            }
+            driveProfiled(Degrees.of(action.value()));
+        } else {
+            profiledGoal = null;
+            applyVolts(action.value()); // 0 V for STOP
+        }
+        testWasMoving = moving;
+        if (tuningTest.isRunning()) {
+            logTest();
+        } else {
+            finishTest();
+        }
+    }
+
+    /** The command ended: stop the motor, and stop the test if it was still going. */
+    private void endTest() {
+        applyVolts(0);
+        if (tuningTest.isRunning()) {
+            finishTest();
+        }
+    }
+
+    private void finishTest() {
+        profiledGoal = null;
+        tuningTest.cancel();
+        applyLiveGains(); // puts the profile speed back
+        tuningTest
+                .moves()
+                .ifPresent(
+                        score ->
+                                lastMovesText =
+                                        String.format(
+                                                "%s: %.1f° over, %.2f s to settle, %.1f° off, %.1f° shake",
+                                                testGainsText,
+                                                score.overshootDeg(),
+                                                score.settleSeconds(),
+                                                score.finalErrorDeg(),
+                                                score.wobbleDeg()));
+        if (tuningTest.hasFailed()) {
+            DriverStation.reportWarning("[Turret test] " + tuningTest.status(), false);
+        }
+        logTest();
+    }
+
+    private String show(String gain) {
+        return LiveGains.show(liveGains.get(gain));
+    }
+
+    /** What the Turret tab shows. Text, so an empty result reads "-" and not 0. */
+    private void logTest() {
+        String key = "Shooter/Turret/Test/";
+        Logger.recordOutput(key + "Status", tuningTest.status());
+        Logger.recordOutput(key + "Running", tuningTest.isRunning());
+
+        MotionFit.Result measured = tuningTest.measured().orElse(null);
+        boolean known = measured != null;
+        Logger.recordOutput(key + "Suggested/kS", known ? LiveGains.show(measured.kS()) : "-");
+        Logger.recordOutput(key + "Suggested/kV", known ? LiveGains.show(measured.kV()) : "-");
+        Logger.recordOutput(key + "Suggested/kA", known ? LiveGains.show(measured.kA()) : "-");
+        Logger.recordOutput(
+                key + "Suggested/kP",
+                known ? String.format("%.0f", measured.suggestedP(kLoopSeconds)) : "-");
+        Logger.recordOutput(
+                key + "Measured/Lag",
+                known ? String.format("%.0f ms", measured.lagSeconds() * 1000.0) : "-");
+        Logger.recordOutput(
+                key + "Measured/Breakaway",
+                known ? String.format("%.2f V", measured.breakawayVolts()) : "-");
+        Logger.recordOutput(
+                key + "Measured/FitError",
+                known ? String.format("%.2f°", measured.rmsError() * 360.0) : "-");
+
+        MoveScore.Score score = tuningTest.moves().orElse(null);
+        boolean scored = score != null;
+        Logger.recordOutput(
+                key + "Moves/Overshoot", scored ? String.format("%.1f°", score.overshootDeg()) : "-");
+        Logger.recordOutput(
+                key + "Moves/Settle", scored ? String.format("%.2f s", score.settleSeconds()) : "-");
+        Logger.recordOutput(
+                key + "Moves/FinalError", scored ? String.format("%.1f°", score.finalErrorDeg()) : "-");
+        Logger.recordOutput(
+                key + "Moves/Shake", scored ? String.format("%.1f°", score.wobbleDeg()) : "-");
+        Logger.recordOutput(
+                key + "Moves/Advice",
+                scored ? score.advice(testAcceleration, testKS, known ? measured.kS() : Double.NaN) : "-");
+        Logger.recordOutput(key + "Moves/Good", scored && score.isGood());
+        Logger.recordOutput(key + "LastMoves", lastMovesText);
     }
 
     // endregion

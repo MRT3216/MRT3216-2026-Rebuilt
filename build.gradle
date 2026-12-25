@@ -102,6 +102,9 @@ dependencies {
 test {
     useJUnitPlatform()
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // One JVM per test class: DashboardRobotTest boots the whole robot in tuning mode, and the robot's
+    // static settings must not leak into or out of it.
+    forkEvery = 1
 }
 
 // Simulation configuration (e.g. environment variables).

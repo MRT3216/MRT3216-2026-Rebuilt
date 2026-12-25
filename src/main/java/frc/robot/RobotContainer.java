@@ -57,6 +57,7 @@ import frc.robot.util.DemoMode;
 import frc.robot.util.HubShiftUtil;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
+import frc.robot.util.control.TurretTuningTest;
 import frc.robot.util.shooter.ShootingLookupTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
@@ -375,17 +376,13 @@ public class RobotContainer {
         // when armed and the held tag has not been seen for 2 s (the target point is going stale).
         new Trigger(() -> tagTarget.seenWithin(0.5))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(
-                        Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
+                .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
         tagShot.onTrue(
-                Commands.runOnce(
-                        () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
+                Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
         new Trigger(
                         () ->
                                 DemoMode.staleTagWarning(
-                                        DemoMode.isShooterArmed(),
-                                        tagTarget.hasTarget(),
-                                        tagTarget.seenWithin(2.0)))
+                                        DemoMode.isShooterArmed(), tagTarget.hasTarget(), tagTarget.seenWithin(2.0)))
                 .and(RobotModeTriggers.teleop())
                 .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
@@ -393,10 +390,7 @@ public class RobotContainer {
         driverController.leftBumper().whileTrue(intakeSystem.runEject());
 
         // A: agitate (re-deploy arm + jog rollers) to dislodge stuck balls, then re-deploy.
-        driverController
-                .a()
-                .whileTrue(intakeSystem.runAgitate())
-                .onFalse(intakeSystem.runDeploy());
+        driverController.a().whileTrue(intakeSystem.runAgitate()).onFalse(intakeSystem.runDeploy());
 
         // B: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());
@@ -451,8 +445,8 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> RT = hybrid aim hub (no feed), LT = intake, D-pad Down = turret snap to max
      * travel (130°), D-pad Up/Left/Right/diagonals = turret snap angles, A = agitate, B = clear
-     * shooter, X = test shoot, Y = toggle shoot mode, RB = +50 RPM fudge, LB = −50 RPM fudge. LED
-     * bindings are disabled in tuning mode to save loop time.
+     * shooter, X = test shoot, Back (hold) = turret tuning test, Y = toggle shoot mode, RB = +50 RPM
+     * fudge, LB = −50 RPM fudge. LED bindings are disabled in tuning mode to save loop time.
      */
     private void configureTestButtonBindings() {
         // ── Driver: aiming ──────────────────────────────────────────────
@@ -489,14 +483,25 @@ public class RobotContainer {
         driverController.povUpLeft().whileTrue(turretSubsystem.setAngle(Degrees.of(45)));
         driverController.povUpRight().whileTrue(turretSubsystem.setAngle(Degrees.of(-45)));
 
+        // ── Driver: turret tuning test ──────────────────────────────────
+        // Hold Back to measure the turret and run the set moves; letting go stops it and
+        // leaves the turret where it is until the next turret button. The dashboard
+        // picks which parts to run. See docs/TurretProfiling.md.
+        LoggedDashboardChooser<TurretTuningTest.Mode> turretTest =
+                new LoggedDashboardChooser<>("Turret Test");
+        turretTest.addDefaultOption("Measure, then set moves", TurretTuningTest.Mode.MEASURE_AND_MOVES);
+        turretTest.addOption("Measure only", TurretTuningTest.Mode.MEASURE);
+        turretTest.addOption("Set moves only", TurretTuningTest.Mode.MOVES);
+        driverController
+                .back()
+                .whileTrue(turretSubsystem.tuningTest(turretTest::get))
+                .onFalse(turretSubsystem.stayStopped());
+
         // ── Driver: ball-handling & shooter overrides ────────────────────
 
         // A button: agitate (re-deploy arm + jog rollers) to dislodge stuck balls.
         // On release, reset state and redeploy so intake resumes immediately.
-        driverController
-                .a()
-                .whileTrue(intakeSystem.runAgitate())
-                .onFalse(intakeSystem.runDeploy());
+        driverController.a().whileTrue(intakeSystem.runAgitate()).onFalse(intakeSystem.runDeploy());
 
         // B button: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());

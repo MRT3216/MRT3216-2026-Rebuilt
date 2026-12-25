@@ -241,7 +241,6 @@ public class Robot extends LoggedRobot {
         disabledTimer.restart();
         // Demo safety: the shooter must be re-armed after every disable.
         DemoMode.onDisable();
-        Elastic.selectTab("Disabled");
     }
 
     /** This function is called periodically when disabled. */
@@ -251,7 +250,6 @@ public class Robot extends LoggedRobot {
     /** This autonomous runs the autonomous command selected by your {@link RobotContainer} class. */
     @Override
     public void autonomousInit() {
-        Elastic.selectTab("Auto");
         autonomousCommand = robotContainer.getAutonomousCommand();
 
         // Schedule the selected auto command.  teleopInit() will cancel it.
@@ -275,7 +273,6 @@ public class Robot extends LoggedRobot {
             autonomousCommand.cancel();
         }
         HubShiftUtil.initialize();
-        Elastic.selectTab("Teleop");
         Elastic.sendNotification(
                 new Notification(
                         NotificationLevel.INFO, "Teleop Started", "Hub shift timer running.", 3000));

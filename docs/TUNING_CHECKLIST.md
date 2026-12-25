@@ -132,7 +132,7 @@
 > Current: kP=3.0, kD=0, kS=0, kV=1.0, kA=0.05, Profile: 1000 deg/s, 7200 deg/s2
 > Time budget: 30-60 minutes
 
-- [ ] Enable Live Tuning via Elastic (SmartDashboard then Turret then Commands then Live Tuning)
+- [ ] Open the Turret tab in Elastic, hold Back for the turret test (docs/TurretProfiling.md)
 - [ ] Verify kS - find minimum voltage to start moving (horizontal, no gravity)
 - [ ] Tune kV - match Position vs Reference slopes during cruise
 - [ ] Tune kA - match curved accel/decel portions (start 0.001, increase)

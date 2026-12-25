@@ -11,10 +11,12 @@ import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kI
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kI_sim;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kP;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kP_sim;
+import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kS;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kSoftLimitMax;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kSoftLimitMin;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kStatorCurrentLimit;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kTunableFlywheelRPM;
+import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kV;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kVelocityTolerance;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kWheelDiameter;
 import static frc.robot.subsystems.shooter.ShooterConstants.FlywheelConstants.kWheelMass;
@@ -36,6 +38,7 @@ import frc.robot.Robot;
 import frc.robot.constants.Constants;
 import frc.robot.constants.RobotMap;
 import frc.robot.util.PhoenixUtil;
+import frc.robot.util.control.LiveGains;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
@@ -76,6 +79,13 @@ public class FlywheelSubsystem extends SubsystemBase {
     // endregion
 
     // region Controller & mechanism
+
+    /** Motor gains typed on the dashboard in tuning mode; sent to the motor only when one changes. */
+    private final LiveGains liveGains =
+            new LiveGains("Flywheel", Constants.tuningMode)
+                    .add("kP", kP, 0.0, 2.0)
+                    .add("kS", kS, 0.0, 1.0)
+                    .add("kV", kV, 0.05, 0.2);
 
     private final SmartMotorControllerConfig motorConfig;
     private final TalonFXWrapper motor;
@@ -154,6 +164,20 @@ public class FlywheelSubsystem extends SubsystemBase {
         updateInputs();
         Logger.processInputs("Shooter/Flywheel", flywheelInputs);
         flywheel.updateTelemetry();
+        applyLiveGains();
+    }
+
+    /** Uses the motor's own gain setters, which write to the motor, so only call them on a change. */
+    private void applyLiveGains() {
+        if (!Constants.tuningMode) {
+            return;
+        }
+        if (liveGains.update()) {
+            motor.setKp(liveGains.get("kP"));
+            motor.setKs(liveGains.get("kS"));
+            motor.setKv(liveGains.get("kV"));
+        }
+        liveGains.log();
     }
 
     @Override

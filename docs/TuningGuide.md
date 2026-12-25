@@ -1502,46 +1502,30 @@ Our code publishes telemetry via AdvantageKit:
 
 In Elastic, most widget NT paths start with `/AdvantageKit/`. In AdvantageScope, the same paths appear under `AdvantageKit/`.
 
-### Recommended Match Layout (6328-Style)
+### Our Layout
 
-6328 (Mechanical Advantage) publishes hub shift data to their dashboard for operator awareness during 2026 Rebuilt's alternating shift windows. Our code does the same via `HubShiftUtil`. We ship a ready-to-use layout in `src/main/deploy/elastic-layout.json`.
+`src/main/deploy/elastic-layout.json` ships with the code. The driver tabs match Testy's dashboard, so a driver finds the same things in the same place on both robots.
 
-#### Row 1 — Match Awareness (biggest widgets, top of screen)
+| Tab | Use it |
+|-----|--------|
+| **Before match** | Work through 1, 2, 3 along the top: pick the auto, check the alliance, check the start position on the map. Also the demo switches. |
+| **Drive** | During the match: match time, time left in the shift, whether our hub counts now. |
+| **Pit check** | Every drive motor, encoder and camera, the turret and intake angles, CAN load, and which code is on the robot. |
+| **Turret** | The one-button turret test and the turret's gains. See `TurretProfiling.md`. |
+| **Intake** | The intake arm's gains and graphs. |
+| **Shooter** | Flywheel and hood gains, and the test shot (hold **X**). |
 
-| Widget Type | NT Key (Elastic) | Elastic Widget | Notes |
-|-------------|------------------|----------------|-------|
-| Match Timer | `/AdvantageKit/MatchTime` | **Number** (large font) | Countdown from FMS. Most important number. |
-| Shift Timer | `/AdvantageKit/HubShift/ShiftedRemainingTime` | **Number** (large font) | Seconds until current shift ends (TOF-adjusted). |
-| Shift Active | `/AdvantageKit/HubShift/ShiftedActive` | **Boolean Box** | Green = our alliance can score. Red = opponent's turn. |
-| Game State | `/AdvantageKit/HubShift/CurrentShift` | **Text Display** | TRANSITION / SHIFT1 / SHIFT2 / SHIFT3 / SHIFT4 / ENDGAME |
-| Hub Active | `/AdvantageKit/HubShift/Active` | **Boolean Box** | Green when official shift is active. |
+The Turret, Intake and Shooter tabs need `Constants.tuningMode = true` in the code (see `TestModeTuning.md`). Without it their type-in boxes stay empty.
 
-#### Row 2 — Shooter Status
+In the hub shift data, `ShiftedActive` and `ShiftedRemainingTime` allow for the time the ball is in the air.
 
-| Widget Type | NT Key (Elastic) | Elastic Widget | Notes |
-|-------------|------------------|----------------|-------|
-| Flywheel Ready | `/AdvantageKit/Flywheel/IsSpunUp` | **Boolean Box** | Green = RPM on target. |
-| Flywheel RPM | `/AdvantageKit/Flywheel/FX/VelocityRPM` | **Number** | Current flywheel speed. |
-| Hood Angle | `/AdvantageKit/Hood/FX/PositionDegrees` | **Number** | Current hood position in degrees. |
-| Turret Angle | `/AdvantageKit/Shooter/Turret/PositionDegrees` | **Number** | Current turret position in degrees. |
-
-#### Row 3 — Mechanisms & System Health
-
-| Widget Type | NT Key (Elastic) | Elastic Widget | Notes |
-|-------------|------------------|----------------|-------|
-| Battery | `/AdvantageKit/Battery/Voltage` | **Number** | Flash red < 11.5V. |
-| Drive Moving | `/SmartDashboard/Mechanisms/DriveIsMoving` | **Boolean Box** | Green = actively driving. (Drive template uses SmartDashboard.) |
-| All Mechanisms | `/AdvantageKit/Mechanisms/*IsMoving` | **Boolean Box** (each) | Quick at-a-glance mechanism health. |
-| Field View | `/SmartDashboard/Field` | **Field Widget** | 2D robot pose — verify auto worked. (Field2d uses SmartDashboard.) |
+If you rename a log key or a camera, change the layout too: `DashboardRobotTest` fails when a tile shows something the robot does not publish.
 
 ### Elastic Setup Step-by-Step
 
 1. **Install:** Elastic is included with the FRC Game Tools installer — no separate download needed. If you need the latest version, grab it from [GitHub releases](https://github.com/Gold872/elastic-dashboard/releases).
 2. **Connect:** Launch Elastic → it auto-discovers the robot via NT4 (same as Shuffleboard). In sim, it connects to `localhost`.
-3. **Load our layout:** File → Open Layout → select `src/main/deploy/elastic-layout.json` from the repo. This ships with three pre-built tabs:
-   - **Teleop** — hub shift timers, shooter status, mechanism health, field view
-   - **Auto** — auto chooser, match time, field view with trajectory
-   - **Disabled** — auto chooser, field view
+3. **Load our layout:** File → Open Layout → select `src/main/deploy/elastic-layout.json` from the repo. Its six tabs are described above.
 4. **Customise widgets:**
    - Right-click a widget → **Properties** → change colors or font sizes.
    - For Boolean Box: set true-color = green, false-color = red.
@@ -1549,17 +1533,9 @@ In Elastic, most widget NT paths start with `/AdvantageKit/`. In AdvantageScope,
 5. **Save layout:** File → Save Layout → commit changes to the `.json` file so the whole team uses the same layout.
 6. **Lock before competition:** Right-click → Lock All Widgets. Prevents accidental drag during matches.
 
-### Auto Tab Switching
+### Changing Tabs
 
-Our `Robot.java` already calls `Elastic.selectTab()` on mode transitions:
-
-```
-disabledInit()  → Elastic.selectTab("Disabled")
-autonomousInit() → Elastic.selectTab("Auto")
-teleopInit()    → Elastic.selectTab("Teleop")
-```
-
-Name your Elastic tabs exactly **"Disabled"**, **"Auto"**, and **"Teleop"** (case-sensitive) to match.
+Tabs are changed by hand. The code used to switch tabs when the robot was enabled or disabled, which took the Turret tab away every time someone enabled the robot to tune it.
 
 ### Design Principles
 

@@ -1,0 +1,156 @@
+package frc.robot;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import edu.wpi.first.hal.AllianceStationID;
+import edu.wpi.first.hal.HAL;
+import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.Topic;
+import edu.wpi.first.wpilibj.simulation.DriverStationSim;
+import edu.wpi.first.wpilibj.simulation.SimHooks;
+import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
+import frc.robot.DashboardLayout.Tile;
+import frc.robot.constants.Constants;
+import frc.robot.subsystems.shooter.ShooterConstants.TurretConstants;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import org.junit.jupiter.api.Test;
+import org.littletonrobotics.junction.LogTable;
+import org.littletonrobotics.junction.Logger;
+
+/**
+ * Runs the whole robot in simulation, in tuning mode, and checks what the Elastic dashboard depends
+ * on: every tile's topic exists with the right type, typed gains arrive, and the turret test runs
+ * while Back is held and leaves the turret at 0 V when it is let go. One test method, because the
+ * robot can be built once per JVM.
+ */
+class DashboardRobotTest {
+    private static final String kOutputs = "/RealOutputs/";
+    private static final String kVolts = kOutputs + "Shooter/Turret/Profiled/AppliedVolts";
+    private static final String kStatus = kOutputs + "Shooter/Turret/Test/Status";
+
+    /** The simulated robot has two of the four cameras, to keep its loop short. */
+    private static final Set<String> kNotInSimulation =
+            Set.of("/AdvantageKit/Vision/Camera2/Connected", "/AdvantageKit/Vision/Camera3/Connected");
+
+    private volatile Map<String, LogTable.LogValue> log = Map.of();
+    private double mostTurretVolts = 0.0;
+    private XboxControllerSim driver;
+
+    private void run(double seconds) throws InterruptedException {
+        for (int i = 0; i < Math.round(seconds / 0.02); i++) {
+            driver.notifyNewData();
+            DriverStationSim.notifyNewData();
+            SimHooks.stepTiming(0.02);
+            LogTable.LogValue volts = log.get(kVolts);
+            if (volts != null) {
+                mostTurretVolts = Math.max(mostTurretVolts, Math.abs(volts.getDouble()));
+            }
+        }
+        Thread.sleep(100); // the logger sends from its own thread
+    }
+
+    private double number(String key) {
+        return log.get(key).getDouble();
+    }
+
+    private String text(String key) {
+        return log.get(key).getString();
+    }
+
+    private static List<String> missingTopics() throws IOException {
+        Map<String, String> types = new TreeMap<>();
+        for (Topic topic : NetworkTableInstance.getDefault().getTopics()) {
+            types.put(topic.getName(), topic.getTypeString());
+        }
+        List<String> missing = new ArrayList<>();
+        for (Tile tile : DashboardLayout.tiles()) {
+            boolean wholeTable = tile.dataType().isEmpty();
+            String actual = types.get(tile.topic() + (wholeTable ? "/.type" : ""));
+            if (!kNotInSimulation.contains(tile.topic())
+                    && !(wholeTable ? "string" : tile.dataType()).equals(actual)) {
+                missing.add(tile.name() + ": " + tile.topic() + " is " + actual);
+            }
+        }
+        return missing;
+    }
+
+    @Test
+    void theDashboardAndTheTurretTestWorkOnTheWholeRobot() throws Exception {
+        assertTrue(HAL.initialize(500, 0));
+        SimHooks.setProgramStarted();
+        SimHooks.pauseTiming();
+        DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+        DriverStationSim.setDsAttached(true);
+        driver = new XboxControllerSim(0);
+        Constants.tuningMode = true;
+        Logger.addDataReceiver(table -> log = Map.copyOf(table.getAll(false)));
+        Robot robot = new Robot();
+        Thread loop = new Thread(robot::startCompetition, "robot");
+        loop.setDaemon(true);
+        loop.start();
+        Thread.sleep(1000);
+        run(0.5);
+
+        // X is the test shot: it publishes the shot numbers on the Shooter tab.
+        DriverStationSim.setEnabled(true);
+        driver.setXButton(true);
+        run(0.5);
+        driver.setXButton(false);
+        run(0.5);
+        assertEquals(List.of(), missingTopics());
+
+        // Gains typed on the dashboard.
+        NetworkTableInstance nt = NetworkTableInstance.getDefault();
+        nt.getEntry("/Tuning/Turret/kP").setDouble(45.0);
+        nt.getEntry("/Tuning/Intake/kP").setDouble(900.0);
+        nt.getEntry("/Tuning/Flywheel/kP").setDouble(0.3);
+        nt.getEntry("/Tuning/Hood/kP").setDouble(280.0);
+        run(0.2);
+        assertTrue(text(kOutputs + "Tuning/Turret/InUse").contains("kP 45 "));
+        assertEquals("OK", text(kOutputs + "Tuning/Turret/Message"));
+        assertEquals("kP must be 0 to 150. Still using 72", text(kOutputs + "Tuning/Intake/Message"));
+        assertTrue(text(kOutputs + "Tuning/Flywheel/InUse").contains("kP 0.3 "));
+        assertTrue(text(kOutputs + "Tuning/Hood/InUse").contains("kP 280 "));
+
+        // Turret test: runs while Back is held, inside its voltage limit.
+        mostTurretVolts = 0.0;
+        driver.setBackButton(true);
+        run(2.6);
+        assertTrue(text(kStatus).startsWith("Measuring"), text(kStatus));
+        assertTrue(mostTurretVolts > 0.5, "the turret was driven");
+        assertTrue(mostTurretVolts <= TurretConstants.kTestVolts, "volts " + mostTurretVolts);
+
+        // Letting go stops the motor at once, and the turret stays where it is.
+        driver.setBackButton(false);
+        run(0.3);
+        double stoppedAt = number(kOutputs + "Shooter/Turret/PositionDegrees");
+        mostTurretVolts = 0.0;
+        run(1.0);
+        assertTrue(text(kStatus).startsWith("Stopped early"), text(kStatus));
+        assertEquals(0.0, mostTurretVolts);
+        assertEquals(stoppedAt, number(kOutputs + "Shooter/Turret/PositionDegrees"), 0.5);
+
+        // Held to the end it finishes, scores the moves, and stays inside the travel limits.
+        driver.setBackButton(true);
+        run(28.0);
+        assertEquals("Done", text(kStatus));
+        assertTrue(!text(kOutputs + "Shooter/Turret/Test/Moves/Advice").equals("-"));
+        assertTrue(mostTurretVolts <= TurretConstants.kTestVolts, "volts " + mostTurretVolts);
+
+        // Disabling in the middle of a run stops it too.
+        driver.setBackButton(false);
+        run(0.1);
+        driver.setBackButton(true);
+        run(2.0);
+        DriverStationSim.setEnabled(false);
+        run(0.2);
+        assertTrue(text(kStatus).startsWith("Stopped early"), text(kStatus));
+        assertEquals(0.0, number(kVolts));
+    }
+}

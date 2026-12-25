@@ -102,8 +102,9 @@ dependencies {
 test {
     useJUnitPlatform()
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
-    // One JVM per test class: DashboardRobotTest boots the whole robot in tuning mode, and the robot's
-    // static settings must not leak into or out of it.
+    // A Spark motor controller can be created only once per Java process, so each test class that
+    // builds the real shooter subsystems needs a process of its own.
+    // It also keeps the settings DashboardRobotTest turns on (tuning mode) out of the other tests.
     forkEvery = 1
 }
 

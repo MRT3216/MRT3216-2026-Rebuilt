@@ -213,6 +213,16 @@ public class SpindexerSubsystem extends SubsystemBase {
         return setVelocity(() -> RPM.of(kTunableIndexerRPM.get())).withName("Spindexer_FeedShooter");
     }
 
+    /**
+     * Feeds the shooter on loops where {@code feed} is true and holds 0 RPM otherwise. The
+     * supplier is read in the same loop the output is set, so a "stop" decision takes effect that
+     * loop (unlike ending {@link #feedShooter()} through a race, which runs one more loop).
+     */
+    public Command feedShooterWhen(java.util.function.BooleanSupplier feed) {
+        return setVelocity(() -> RPM.of(feed.getAsBoolean() ? kTunableIndexerRPM.get() : 0.0))
+                .withName("Spindexer_FeedShooterWhen");
+    }
+
     /** Convenience helper: run the spindexer in reverse to clear jams. */
     public Command clearSpindexer() {
         // Read the LoggedTunableNumber at runtime so dashboard edits apply while
@@ -230,18 +240,19 @@ public class SpindexerSubsystem extends SubsystemBase {
         return spindexer.set(dutyCycle);
     }
 
+    /** Disables closed-loop control and sets the motor to zero output, right now. */
+    public void stopMotor() {
+        motor.stopClosedLoopController();
+        motor.setDutyCycle(0);
+    }
+
     /**
      * One-shot stop command: immediately disables closed-loop control and sets motor output to zero,
      * then finishes. Use for imperative immediate stops (non-blocking). This does not hold the
      * subsystem at zero after completion.
      */
     public Command stopNow() {
-        return Commands.runOnce(
-                        () -> {
-                            motor.stopClosedLoopController();
-                            motor.setDutyCycle(0);
-                        },
-                        this)
+        return Commands.runOnce(this::stopMotor, this)
                 .withName("SpindexerStopNow");
     }
 

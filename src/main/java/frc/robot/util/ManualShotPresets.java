@@ -71,15 +71,21 @@ public final class ManualShotPresets {
     }
 
     /**
-     * Permission to use the manual shot, off after every robot restart. Until someone turns on this
-     * dashboard switch the shot may not run: nothing spins up and nothing is fed.
+     * Permission to use the manual shot. Until someone turns on this dashboard switch the shot may
+     * not run: nothing spins up and nothing is fed. It starts off, but a dashboard that is still
+     * connected when the robot restarts may send its old value again.
      */
     private static final LoggedNetworkBoolean commissioned =
-            new LoggedNetworkBoolean("Demo/ManualShotCommissioned", false);
+            newSwitch("Demo/ManualShotCommissioned");
 
     /** Test hook: read the dashboard switch, as AdvantageKit does at the start of every loop. */
     static void readSwitchForTest() {
         commissioned.periodic();
+    }
+
+    /** A permission switch that is off until someone turns it on. */
+    static LoggedNetworkBoolean newSwitch(String key) {
+        return new LoggedNetworkBoolean(key, false);
     }
 
     public static boolean isCommissioned() {
@@ -89,8 +95,8 @@ public final class ManualShotPresets {
     /** Values of one preset, read once so a shot never mixes values of two presets. */
     public record Snapshot(Preset preset, double turretDeg, double hoodDeg, double rpm) {
         /**
-         * Reads the given preset in one step; null if it may not run. A shot that is already running
-         * must also stop when {@link #isCommissioned()} turns false.
+         * Reads the given preset in one step; null if it may not run. Use it through {@link
+         * PresetShot}, which also checks the permission while the shot runs.
          */
         public static Snapshot take(Preset preset) {
             if (!isCommissioned()) {

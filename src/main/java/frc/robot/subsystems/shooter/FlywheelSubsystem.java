@@ -202,17 +202,18 @@ public class FlywheelSubsystem extends SubsystemBase {
                 .withName("Flywheel_Clear");
     }
 
+    /** Disables closed-loop control and sets the motor to zero output, right now. */
+    public void stopMotor() {
+        motor.stopClosedLoopController();
+        motor.setDutyCycle(0);
+    }
+
     /**
      * One-shot immediate stop: disables closed-loop control and sets motor output to zero, then
      * finishes. Use when you need an imperative, non-blocking stop in a sequence.
      */
     public Command stopNow() {
-        return Commands.runOnce(
-                        () -> {
-                            motor.stopClosedLoopController();
-                            motor.setDutyCycle(0);
-                        },
-                        this)
+        return Commands.runOnce(this::stopMotor, this)
                 .withName("FlywheelStopNow");
     }
 

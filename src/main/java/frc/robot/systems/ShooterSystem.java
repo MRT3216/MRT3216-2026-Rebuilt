@@ -38,6 +38,7 @@ import frc.robot.util.HubShiftUtil;
 import frc.robot.util.shooter.HybridTurretUtil;
 import frc.robot.util.shooter.ShooterModel;
 import frc.robot.util.shooter.ShootingLookupTable;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 
@@ -98,6 +99,62 @@ public class ShooterSystem {
                 flywheelCmd
                         .alongWith(hoodCmd)
                         .alongWith(spindexer.feedShooter().alongWith(kicker.feedShooter())));
+    }
+
+    /** How close (degrees) the turret and hood must be to the preset before the feeder runs. */
+    private static final double kManualAimToleranceDeg = 2.0;
+
+    /**
+     * Manual shot with no tag: the turret and hood go to the given angles and the flywheel to the
+     * given speed, all read every loop. The feeders run only after {@code feedDelaySeconds} have
+     * passed and all three are ready; a requested speed of 0 stops them. When the command ends, for
+     * any reason, both feeders and the flywheel are stopped.
+     */
+    public Command manualShot(
+            Supplier<Angle> turretAngle,
+            Supplier<Angle> hoodAngle,
+            Supplier<AngularVelocity> flywheelSpeed,
+            double feedDelaySeconds) {
+        var aimCmd = turret.setAngle(turretAngle).alongWith(hood.setAngle(hoodAngle));
+        var flywheelCmd = flywheel.setVelocity(flywheelSpeed);
+        // Feed only while the turret and hood are on the requested angles and the flywheel is at a
+        // positive speed; if any of them drifts or the flywheel sags after a ball, feeding pauses
+        // until all are ready again.
+        BooleanSupplier ready =
+                () ->
+                        flywheelSpeed.get().in(RPM) > 0.0
+                                && flywheel.atSpeed()
+                                && Math.abs(turret.getPosition().in(Degrees) - turretAngle.get().in(Degrees))
+                                        <= kManualAimToleranceDeg
+                                && Math.abs(hood.getPosition().in(Degrees) - hoodAngle.get().in(Degrees))
+                                        <= kManualAimToleranceDeg;
+        // Decided once per loop, before either feeder runs (a parallel group keeps this order). The
+        // feeders stay scheduled and are sent 0 while not ready: just ending their commands would
+        // leave the motors at their last speed.
+        final boolean[] feed = {false};
+        var decideCmd =
+                Commands.waitSeconds(feedDelaySeconds)
+                        .andThen(Commands.run(() -> feed[0] = ready.getAsBoolean()));
+        var feedCmd =
+                Commands.parallel(
+                        decideCmd,
+                        spindexer.feedShooterWhen(() -> feed[0]),
+                        kicker.feedShooterWhen(() -> feed[0]));
+        Runnable stopFeeders =
+                () -> {
+                    feed[0] = false;
+                    spindexer.stopMotor();
+                    kicker.stopMotor();
+                };
+        return Commands.runOnce(stopFeeders)
+                .andThen(clearKicker())
+                .andThen(Commands.parallel(aimCmd, flywheelCmd, feedCmd))
+                .finallyDo(
+                        () -> {
+                            stopFeeders.run();
+                            flywheel.stopMotor();
+                        })
+                .withName("ManualShot");
     }
 
     /**

@@ -45,6 +45,13 @@ class ManualShotPresetsTest {
     }
 
     @Test
+    void thePermissionSwitchStartsOff() {
+        // A key no test writes to: reset() turns the real switch off, which would hide a bad default.
+        assertFalse(ManualShotPresets.newSwitch("Test/UntouchedSwitch").get());
+        assertFalse(dashboard.getEntry("Test/UntouchedSwitch").getBoolean(true));
+    }
+
+    @Test
     void noPresetRunsUntilCommissioned() {
         for (Preset p : Preset.values()) {
             assertNull(Snapshot.take(p));

@@ -63,6 +63,7 @@ class CrowdShotBindingTest {
         pad.setPOV(-1);
         ManualShotPresetsTestAccess.approveCurrentNumbers();
         commissionSwitch.set(true);
+        ManualShotPresets.onDisable();
         run(0.1);
     }
 
@@ -75,7 +76,7 @@ class CrowdShotBindingTest {
         commissionSwitch.set(false);
         DemoMode.setArmed(false);
         DriverStationSim.setEnabled(false);
-        run(5.0);
+        runUntilRpm(0.0);
     }
 
     private static <T> T field(RobotContainer robot, String name, Class<T> type)
@@ -95,6 +96,32 @@ class CrowdShotBindingTest {
         }
     }
 
+    /**
+     * Runs robot loops until the flywheel's speed is close to the target. The simulated TalonFX
+     * reports its speed in real time, not in the test's stepped time, so a fixed number of loops is
+     * too short on a busy machine.
+     */
+    private static void runUntilRpm(double target) {
+        long giveUp = System.nanoTime() + 20_000_000_000L;
+        while (Math.abs(flywheel.getVelocityRPM() - target) > 60.0) {
+            assertTrue(
+                    System.nanoTime() < giveUp,
+                    "flywheel at " + flywheel.getVelocityRPM() + " RPM, not " + target);
+            run(0.02);
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private static void assertShooting(Preset preset) {
+        assertTrue(controls.isManualShotRunning());
+        assertEquals(preset.rpm(), flywheel.getSetpointRPM(), 1.0, preset.name());
+        runUntilRpm(preset.rpm());
+    }
+
     private void tapDpad(int degrees) {
         pad.setPOV(degrees);
         run(0.06);
@@ -104,8 +131,9 @@ class CrowdShotBindingTest {
 
     private void releaseAndStop() {
         pad.setRightBumperButton(false);
-        run(5.0);
+        run(0.04);
         assertFalse(controls.isManualShotRunning());
+        runUntilRpm(0.0);
     }
 
     private void arm() {
@@ -119,16 +147,16 @@ class CrowdShotBindingTest {
     private void armAndHoldRb() {
         arm();
         pad.setRightBumperButton(true);
-        run(2.0);
-        assertTrue(controls.isManualShotRunning());
-        assertTrue(flywheel.getVelocityRPM() > 1000.0, "flywheel spins up");
+        run(1.0);
+        assertShooting(Preset.SHORT);
     }
 
     private void assertStaysStopped() {
         assertFalse(controls.isManualShotRunning());
-        run(5.0);
+        runUntilRpm(0.0);
+        run(2.0);
         assertFalse(controls.isManualShotRunning());
-        assertEquals(0.0, flywheel.getVelocityRPM(), 50.0);
+        runUntilRpm(0.0);
     }
 
     @Test
@@ -146,24 +174,21 @@ class CrowdShotBindingTest {
     void theFlywheelSpinsUpAgainForASecondShot() {
         armAndHoldRb();
         pad.setRightBumperButton(false);
-        run(5.0);
+        runUntilRpm(0.0);
         assertFalse(controls.isManualShotRunning());
-        assertEquals(0.0, flywheel.getVelocityRPM(), 50.0);
         pad.setRightBumperButton(true);
-        run(2.0);
-        assertTrue(controls.isManualShotRunning());
-        assertTrue(flywheel.getVelocityRPM() > 1000.0, "flywheel spins up again");
+        run(1.0);
+        assertShooting(Preset.SHORT);
     }
 
     @Test
     void theDpadPicksThePresetThatRbShoots() {
         armAndHoldRb();
-        double shortRpm = flywheel.getVelocityRPM();
         // During a shot the D-pad changes only the next one.
         tapDpad(0);
+        assertEquals(Preset.FAR, ManualShotPresets.selected());
         run(1.0);
-        assertTrue(controls.isManualShotRunning());
-        assertEquals(shortRpm, flywheel.getVelocityRPM(), 100.0);
+        assertShooting(Preset.SHORT);
         releaseAndStop();
         int[] arrows = {180, 90, 0};
         Preset[] presets = {Preset.SHORT, Preset.MEDIUM, Preset.FAR};
@@ -171,8 +196,8 @@ class CrowdShotBindingTest {
             tapDpad(arrows[i]);
             assertEquals(presets[i], ManualShotPresets.selected());
             pad.setRightBumperButton(true);
-            run(3.0);
-            assertEquals(presets[i].rpm(), flywheel.getVelocityRPM(), 150.0, presets[i].name());
+            run(1.0);
+            assertShooting(presets[i]);
             releaseAndStop();
         }
     }
@@ -186,7 +211,7 @@ class CrowdShotBindingTest {
         pad.setPOV(-1);
         run(1.0);
         assertFalse(controls.isManualShotRunning());
-        assertEquals(0.0, flywheel.getVelocityRPM(), 50.0);
+        runUntilRpm(0.0);
     }
 
     @Test

@@ -18,6 +18,7 @@ import frc.robot.constants.RobotMap;
 import frc.robot.subsystems.intake.IntakePivotSubsystem;
 import frc.robot.subsystems.intake.IntakeRollersSubsystem;
 import frc.robot.systems.IntakeSystem.IntakeStates;
+import java.lang.reflect.Field;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -91,6 +92,7 @@ class IntakeSystemProfiledTest {
     @AfterEach
     void tearDown() {
         scheduler.cancelAll();
+        scheduler.getDefaultButtonLoop().clear();
         DriverStationSim.setEnabled(false);
         DriverStationSim.notifyNewData();
         DriverStation.refreshData();
@@ -179,8 +181,11 @@ class IntakeSystemProfiledTest {
         armBlocked = true;
         Command stow = intake.profiledStow();
         scheduler.schedule(stow);
-        run(2.1);
+        run(1.9);
+        assertTrue(commandedVolts() > 0.1, "sent " + commandedVolts());
+        run(0.2);
         assertFalse(stow.isScheduled());
+        assertEquals(0.0, commandedVolts(), 1e-9);
         assertEquals(IntakeStates.Deployed, intake.getState());
     }
 
@@ -191,6 +196,34 @@ class IntakeSystemProfiledTest {
         run(0.02);
         scheduler.schedule(intake.profiledDeploy());
         run(0.1);
+        assertEquals(IntakeStates.Deployed, intake.getState());
+    }
+
+    @Test
+    void anArmWithoutATrustedPositionIsNeverDeployed() throws Exception {
+        armBlocked = true;
+        setSimulatedEncoder(0.0);
+        run(0.02);
+        Field trusted = IntakePivotSubsystem.class.getDeclaredField("positionTrusted");
+        trusted.setAccessible(true);
+        trusted.setBoolean(pivot, false);
+        try {
+            scheduler.schedule(intake.profiledDeploy());
+            run(2.2);
+            assertEquals(IntakeStates.Stowed, intake.getState());
+        } finally {
+            trusted.setBoolean(pivot, true);
+        }
+    }
+
+    @Test
+    void armReadingPastTheDeployStopStartsTheRollersAtOnce() {
+        armBlocked = true;
+        setSimulatedEncoder(-4.0);
+        run(0.02);
+        scheduler.schedule(intake.profiledIntake());
+        run(0.1);
+        assertEquals(1, rollers.direction);
         assertEquals(IntakeStates.Deployed, intake.getState());
     }
 
@@ -209,16 +242,36 @@ class IntakeSystemProfiledTest {
     @Test
     void intakeDeploysAgainAfterAStowThatStoppedHalfway() {
         deploy();
-        armBlocked = true;
-        setSimulatedEncoder(60.0);
-        run(0.02);
         Command stow = intake.profiledStow();
         scheduler.schedule(stow);
-        run(0.1);
-        assertEquals(IntakeStates.Stowed, intake.getState()); // also if it is interrupted here
-        run(2.0);
+        run(0.3);
+        armBlocked = true;
+        run(1.8);
+        assertTrue(degrees() > 15.0, "arm at " + degrees());
         assertFalse(stow.isScheduled());
-        assertEquals(IntakeStates.Stowed, intake.getState());
+        assertIntakePressDeploysFirst();
+    }
+
+    @Test
+    void intakeDeploysAgainAfterAStowThatWasInterrupted() {
+        deploy();
+        Command stow = intake.profiledStow();
+        scheduler.schedule(stow);
+        run(0.3);
+        assertTrue(degrees() > 15.0, "arm at " + degrees());
+        stow.cancel();
+        assertIntakePressDeploysFirst();
+    }
+
+    private void assertIntakePressDeploysFirst() {
+        armBlocked = false;
+        scheduler.schedule(intake.profiledIntake());
+        run(0.06);
+        assertEquals(0, rollers.direction);
+        run(1.5);
+        assertDown();
+        assertEquals(1, rollers.direction);
+        assertEquals(IntakeStates.Deployed, intake.getState());
     }
 
     @Test
@@ -268,6 +321,48 @@ class IntakeSystemProfiledTest {
         run(2.0);
         assertTrue(degrees() > 40.0, "arm at " + degrees());
         assertEquals(IntakeStates.Stowed, intake.getState());
+        run(0.4);
+        assertTrue(pivot.getCurrentCommand() != null); // a free arm is never taken for a blocked one
+    }
+
+    @Test
+    void liftAFewDegreesBehindIsNotTakenForBlocked() {
+        deploy();
+        armBlocked = true;
+        feeding = true;
+        scheduler.schedule(intake.feedSweep(() -> feeding));
+        run(0.12); // the goal moves 3.75 deg, then waits there
+        feeding = false;
+        run(3.0);
+        assertTrue(commandedVolts() > 0.3, "sent " + commandedVolts());
+        assertTrue(pivot.getCurrentCommand() != null);
+    }
+
+    @Test
+    void blockedLiftGivesUpAndStopsPushingWhileStillFeeding() {
+        intake.bindAutomaticFeedSweep(() -> feeding);
+        deploy();
+        armBlocked = true;
+        feeding = true;
+        double hardestPush = 0.0;
+        for (int i = 0; i < 100; i++) { // 2 s; the goal leaves the arm behind after about 0.2 s
+            run(0.02);
+            hardestPush = Math.max(hardestPush, commandedVolts());
+        }
+        assertTrue(hardestPush > 1.0, "hardest push " + hardestPush);
+        assertTrue(pivot.getCurrentCommand() != null);
+        run(0.5);
+        for (int i = 0; i < 50; i++) {
+            run(0.02);
+            assertNull(pivot.getCurrentCommand());
+            assertEquals(0.0, commandedVolts(), 1e-9);
+        }
+
+        // The next lift gets its full time again.
+        armBlocked = false;
+        scheduler.schedule(intake.feedSweep(() -> true));
+        run(2.0);
+        assertTrue(degrees() > 40.0, "arm at " + degrees());
     }
 
     @Test
@@ -278,6 +373,38 @@ class IntakeSystemProfiledTest {
     @Test
     void holdingEjectKeepsTheArmDownUntilLetGo() {
         assertArmStaysDownWhileHeld(intake.profiledEject());
+    }
+
+    @Test
+    void feedingThatStartsDuringAHoldLiftsTheArmOnlyAfterLetGo() {
+        intake.bindAutomaticFeedSweep(() -> feeding);
+        deploy();
+        Command held = intake.profiledIntake();
+        scheduler.schedule(held);
+        run(0.2);
+        feeding = true;
+        run(1.0);
+        assertDown();
+        assertTrue(held.isScheduled());
+        held.cancel();
+        run(2.0);
+        assertTrue(degrees() > 40.0, "arm at " + degrees());
+    }
+
+    @Test
+    void liftWaitsWhileFeedingPauses() {
+        intake.bindAutomaticFeedSweep(() -> feeding);
+        deploy();
+        feeding = true;
+        run(1.0);
+        feeding = false;
+        run(0.5);
+        double paused = degrees();
+        run(1.0);
+        assertEquals(paused, degrees(), 2.0);
+        feeding = true;
+        run(1.0);
+        assertTrue(degrees() > paused + 15.0, "arm at " + degrees() + ", paused at " + paused);
     }
 
     private void assertArmStaysDownWhileHeld(Command held) {

@@ -72,13 +72,9 @@ public final class DemoMode {
         allowFastOverride = open;
     }
 
-    /**
-     * Called every robot loop so closing the FAST gate drops FAST even if nothing is driving, and so
-     * the crowd-shot presets see their commissioning switch change.
-     */
+    /** Called every robot loop so closing the FAST gate drops FAST even if nothing is driving. */
     public static void periodic() {
         speedMode();
-        ManualShotPresets.periodic();
     }
 
     /** FAST is dropped to NORMAL while the gate is closed (pure, for tests). */

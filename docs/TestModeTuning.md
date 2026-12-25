@@ -2,17 +2,17 @@
 
 ## Overview
 
-Interactive tuning controls are enabled by setting `Constants.tuningMode = true` in `Constants.java`, or by toggling the `/Tuning/tuningMode` key from the dashboard (e.g., Elastic). All tuning/test bindings are gated on this flag—Driver Station "Test" mode is not used.
+Interactive tuning controls are enabled by setting `Constants.tuningMode = true` in `Constants.java`. All tuning/test bindings are gated on this flag—Driver Station "Test" mode is not used.
 
 ## How to Enable Tuning Controls
-- Set `Constants.tuningMode = true` in `Constants.java` **or** toggle `/Tuning/tuningMode` from the dashboard to enable tuning controls.
+- Set `Constants.tuningMode = true` in `Constants.java` and deploy. The buttons and the numbers you can type are set up when the robot starts, so turning `/Tuning/tuningMode` on from the dashboard afterwards does not enable them.
 - Simulation (`Mode.SIM`) keeps a subset of test bindings active for development.
 - Robot hardware profile (COMPBOT vs SIMBOT) is selected at compile time via `Constants.robot`.
 
 ## Shooter Calibration Workflow
 
 ### Prerequisites
-- Driver Station connected, robot enabled, and `Constants.tuningMode` set to `true` (or `/Tuning/tuningMode` set true from dashboard)
+- Driver Station connected, robot enabled, and the code deployed with `Constants.tuningMode = true`
 - Dashboard (AdvantageScope/Elastic) viewing `TestShoot/*` and `Tuning/*` keys
 - Balls ready to feed
 
@@ -28,7 +28,7 @@ Interactive tuning controls are enabled by setting `Constants.tuningMode = true`
 - `rpmOverrideActive`: `true` when `Shooter/FlywheelRPM` differs from its default
 
 ## Notes & Troubleshooting
-- If you don't see test bindings activate, ensure Driver Station is connected and `Constants.tuningMode` (or `/Tuning/tuningMode`) is set to `true`.
+- If you don't see test bindings activate, ensure Driver Station is connected and the deployed code has `Constants.tuningMode = true`.
 - For programmatic activation (integration tests), ensure `Constants.tuningMode` is set to `true` before robot code starts.
 
 ---

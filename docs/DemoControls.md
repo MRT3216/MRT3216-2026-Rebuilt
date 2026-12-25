@@ -21,6 +21,13 @@ waiting for Daniel's yes on the buttons marked (new).
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |
 | **Start** (hold 1 s) | Reset gyro heading | Held, not tapped, because Start sits next to Back (arm). |
 
+## Dashboard (Anubis)
+
+In Elastic, download the **elastic-demo-layout** layout from the robot. It leaves out the clock, hub
+shifts, alliance and field map. Go down the **Demo setup** tab first (demo limits on, target tag number,
+auto set to None), then drive on **Demo**. The robot starts with an auto selected, so pick None every
+time it restarts. For matches and tuning, use **elastic-layout**.
+
 ## Rumble (same on both)
 
 - Short buzz: demo tag first seen.

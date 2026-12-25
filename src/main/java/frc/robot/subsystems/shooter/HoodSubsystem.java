@@ -19,6 +19,7 @@ import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kMaxVe
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kMotorInverted;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kP;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kP_sim;
+import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kS;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kSoftLimitMax;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kSoftLimitMin;
 import static frc.robot.subsystems.shooter.ShooterConstants.HoodConstants.kStartingPosition;
@@ -41,6 +42,7 @@ import frc.robot.constants.Constants;
 import frc.robot.constants.RobotMap;
 import frc.robot.subsystems.shooter.ShooterConstants.HoodConstants;
 import frc.robot.util.PhoenixUtil;
+import frc.robot.util.control.LiveGains;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
@@ -81,6 +83,13 @@ public class HoodSubsystem extends SubsystemBase {
     // endregion
 
     // region Controller & mechanism
+
+    /** Motor gains typed on the dashboard in tuning mode; sent to the motor only when one changes. */
+    private final LiveGains liveGains =
+            new LiveGains("Hood", Constants.tuningMode)
+                    .add("kP", kP, 0.0, 1500.0)
+                    .add("kD", kD, 0.0, 50.0)
+                    .add("kS", kS, 0.0, 1.0);
 
     private final SmartMotorControllerConfig motorConfig;
     private final SmartMotorController smartMotor;
@@ -154,6 +163,20 @@ public class HoodSubsystem extends SubsystemBase {
         updateInputs();
         Logger.processInputs("Hood", inputs);
         hood.updateTelemetry();
+        applyLiveGains();
+    }
+
+    /** Uses the motor's own gain setters, which write to the motor, so only call them on a change. */
+    private void applyLiveGains() {
+        if (!Constants.tuningMode) {
+            return;
+        }
+        if (liveGains.update()) {
+            smartMotor.setKp(liveGains.get("kP"));
+            smartMotor.setKd(liveGains.get("kD"));
+            smartMotor.setKs(liveGains.get("kS"));
+        }
+        liveGains.log();
     }
 
     @Override

@@ -65,8 +65,7 @@ class ProfiledMechanismControllerTest {
                     velocity = 0.0; // stuck by static friction
                     continue;
                 }
-                double friction =
-                        plantKs * Math.signum(Math.abs(velocity) > 1e-4 ? velocity : drive);
+                double friction = plantKs * Math.signum(Math.abs(velocity) > 1e-4 ? velocity : drive);
                 double accel = (drive - friction) / plantKa;
                 velocity += accel * h;
                 position += velocity * h;
@@ -105,8 +104,7 @@ class ProfiledMechanismControllerTest {
     void feedbackSettlesWithinToleranceAndReportsAtGoal() {
         // Plant is 30% heavier and has more friction than the gains assume.
         var controller =
-                new ProfiledMechanismController(
-                        new Gains(kS, kV, kA, 0, 180.0, 2.0), turretLimits(12));
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 2.0), turretLimits(12));
         var plant = new Plant(0.45, kV * 1.1, kA * 1.3, 0, 0, 0);
         Output out = run(controller, plant, 45.0 * kDegree, 1.0);
         assertEquals(45.0 * kDegree, plant.position, 1.0 * kDegree);
@@ -138,24 +136,20 @@ class ProfiledMechanismControllerTest {
     @Test
     void referenceRespectsVelocityAndAcceleration() {
         var limits = turretLimits(12);
-        var controller =
-                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        var controller = new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
         var plant = new Plant(kS, kV, kA, 0, 0, -80.0 * kDegree);
         for (int i = 0; i < 100; i++) {
-            Output out =
-                    controller.calculate(plant.position, plant.velocity, 150.0 * kDegree, kDt);
+            Output out = controller.calculate(plant.position, plant.velocity, 150.0 * kDegree, kDt);
             plant.step(out.volts(), kDt);
             assertTrue(Math.abs(out.referenceVelocity()) <= limits.maxVelocity() + 1e-9);
-            assertTrue(
-                    Math.abs(out.referenceAcceleration()) <= limits.maxAcceleration() + 1e-6);
+            assertTrue(Math.abs(out.referenceAcceleration()) <= limits.maxAcceleration() + 1e-6);
         }
     }
 
     @Test
     void outputNeverExceedsTheVoltageCap() {
         var controller =
-                new ProfiledMechanismController(
-                        new Gains(kS, kV, kA, 0, 720.0, 0), turretLimits(12));
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 720.0, 0), turretLimits(12));
         controller.setMaxVolts(2.0);
         var plant = new Plant(kS, kV, kA, 0, 0, 0);
         for (int i = 0; i < 100; i++) {
@@ -170,8 +164,7 @@ class ProfiledMechanismControllerTest {
     @Test
     void goalOutsideTravelIsClamped() {
         var limits = turretLimits(12);
-        var controller =
-                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        var controller = new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
         Output out = controller.calculate(0, 0, 200.0 * kDegree, 5.0 * kDegree, kDt);
         assertEquals(limits.maxPosition(), out.goalPosition(), 1e-12);
         out = controller.calculate(0, 0, -120.0 * kDegree, kDt);
@@ -181,8 +174,7 @@ class ProfiledMechanismControllerTest {
     @Test
     void neverPushesFurtherPastALimit() {
         var limits = turretLimits(12);
-        var controller =
-                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        var controller = new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
         double beyond = limits.maxPosition() + 2.0 * kDegree;
         controller.reset(beyond, 0.5);
         Output out = controller.calculate(beyond, 0.5, limits.maxPosition() + 10 * kDegree, kDt);
@@ -196,8 +188,7 @@ class ProfiledMechanismControllerTest {
     @Test
     void neverPushesOutwardAtExactlyALimit() {
         var limits = turretLimits(12);
-        var controller =
-                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        var controller = new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
         controller.reset(limits.maxPosition(), 0.5);
         Output out = controller.calculate(limits.maxPosition(), 0.5, limits.maxPosition(), kDt);
         assertTrue(out.volts() <= 0.0, "outward at max: " + out.volts());
@@ -243,8 +234,7 @@ class ProfiledMechanismControllerTest {
     @Test
     void blockedMechanismRestartsTheProfileInsteadOfWindingUp() {
         var limits = turretLimits(12);
-        var controller =
-                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
+        var controller = new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 0), limits);
         controller.reset(0, 0);
         Output out = null;
         // Mechanism held at 0 while the profile runs toward 120 deg.
@@ -259,8 +249,7 @@ class ProfiledMechanismControllerTest {
     void tracksAMovingGoalWithSmallError() {
         // Robot turning at 90 deg/s: turret goal sweeps from -60 deg at -90 deg/s.
         var controller =
-                new ProfiledMechanismController(
-                        new Gains(kS, kV, kA, 0, 180.0, 2.0), turretLimits(12));
+                new ProfiledMechanismController(new Gains(kS, kV, kA, 0, 180.0, 2.0), turretLimits(12));
         var plant = new Plant(kS, kV, kA, 0, 0, 0);
         double goalVelocity = -90.0 * kDegree;
         double goal = 0;
@@ -280,8 +269,7 @@ class ProfiledMechanismControllerTest {
     void gravityFeedforwardHoldsAnArm() {
         // Intake-pivot-like: kG 0.21 V, 0 = horizontal. Holding at 30 deg needs kG * cos(30 deg).
         var limits =
-                new Limits(
-                        1.0, 4.0, 12, -15.0 * kDegree, 130.0 * kDegree, kDegree, 0.5 * kDegree, 0.1, 0);
+                new Limits(1.0, 4.0, 12, -15.0 * kDegree, 130.0 * kDegree, kDegree, 0.5 * kDegree, 0.1, 0);
         var controller = new ProfiledMechanismController(new Gains(0, 0, 0, 0.21, 0, 0), limits);
         controller.reset(30.0 * kDegree, 0);
         Output out = controller.calculate(30.0 * kDegree, 0, 30.0 * kDegree, kDt);
@@ -292,11 +280,9 @@ class ProfiledMechanismControllerTest {
     @Test
     void rejectsBadLimits() {
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Limits(0, 1, 12, -1, 1, 0.01, 0.01, 0.1, 0));
+                IllegalArgumentException.class, () -> new Limits(0, 1, 12, -1, 1, 0.01, 0.01, 0.1, 0));
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new Limits(1, 1, 12, 1, -1, 0.01, 0.01, 0.1, 0));
+                IllegalArgumentException.class, () -> new Limits(1, 1, 12, 1, -1, 0.01, 0.01, 0.1, 0));
     }
 
     @Test
@@ -356,5 +342,37 @@ class ProfiledMechanismControllerTest {
         }
         assertTrue(highest < goal + 9.0 * kDegree, "peak " + highest / kDegree);
         assertTrue(worstLate < 1.0 * kDegree, "late error " + worstLate / kDegree);
+    }
+
+    @Test
+    void liveProfileLimitsNeverPassTheOnesInTheCode() {
+        ProfiledMechanismController controller =
+                new ProfiledMechanismController(
+                        new Gains(0.0, 1.0, 0.0, 0.0, 0.0, 0.0),
+                        new Limits(1.0, 2.0, 12.0, -10.0, 10.0, 0.01, 0.01, 5.0, 0.0));
+        controller.setProfileLimits(50.0, 500.0);
+        controller.reset(0.0, 0.0);
+        double fastest = 0.0;
+        double position = 0.0;
+        for (int i = 0; i < 100; i++) {
+            Output output = controller.calculate(position, 0.0, 5.0, 0.02);
+            position = output.referencePosition();
+            fastest = Math.max(fastest, output.referenceVelocity());
+        }
+        assertEquals(1.0, fastest, 1e-9);
+    }
+
+    @Test
+    void newGainsTakeEffectAtOnce() {
+        ProfiledMechanismController controller =
+                new ProfiledMechanismController(
+                        new Gains(0.0, 0.0, 0.0, 0.0, 10.0, 0.0),
+                        new Limits(1.0, 2.0, 12.0, -10.0, 10.0, 0.0, 0.0, 5.0, 0.0));
+        controller.reset(0.0, 0.0);
+        double before = controller.calculate(-0.1, 0.0, 0.0, 0.02).volts();
+        controller.setGains(new Gains(0.0, 0.0, 0.0, 0.0, 20.0, 0.0));
+        double after = controller.calculate(-0.1, 0.0, 0.0, 0.02).volts();
+        assertEquals(2.0 * before, after, 1e-9);
+        assertTrue(before > 0.0);
     }
 }

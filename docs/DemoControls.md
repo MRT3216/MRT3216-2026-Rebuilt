@@ -10,7 +10,7 @@ Daniel (Dec 13). Rohpa is matching it.
 | Left stick | Drive | Speed set by the speed mode |
 | Right stick X | Rotate | |
 | **Back** | Arm / disarm the shooter (new for Rohpa; was A) | Nothing shoots until armed, **but only while `Demo/Enabled` is on**. With it off, arming does not apply, shooting is not gated and the LEDs are purple: do not rely on Back to prevent a shot. Disable always disarms. |
-| **B** | Safe-stop (new) | Stops flywheel, feeder and intake at once and disarms, from any state. It does not stop driving. Press it first if anything looks wrong. |
+| **B** | Safe-stop (new) | Stops flywheel, feeder and intake at once and disarms, from any state. It does not stop the driver from driving. During an auto that uses the shooter or the intake it cancels the whole auto, driving included. Press it first if anything looks wrong. |
 | **X** | Toggle SLOW 30% / NORMAL 50% (new) | FAST 80% is off by default and only reachable after the `Demo/AllowFast` dashboard switch is turned on; then X cycles SLOW, NORMAL, FAST. Resets to NORMAL on disable. With `Demo/Enabled` off, X goes back to the defence LEDs. |
 | **LT** (hold) | Aim at the tag, no shot | Anubis: turret and drivetrain turn to the tag. Rohpa: drivetrain turns to the tag. |
 | **RT** (hold) | Tag shot: aim and shoot at the tag | Needs armed (when `Demo/Enabled` is on) and a fresh RT press with a recent tag sighting. RT aims by itself on both robots; LT is only an optional pre-aim before firing. |
@@ -23,7 +23,7 @@ Daniel (Dec 13). Rohpa is matching it.
 
 **Autos (Anubis):** while `Demo/Enabled` is on, an auto drives but does not spin up or shoot until someone
 presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
-not restart. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
+not restart. Disarming does not stop the intake: in an auto only B, disabling, or the end of the auto does. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
 
 ## Rumble (same on both)
 

@@ -87,7 +87,6 @@ class FeedSequenceTest {
         DriverStationSim.setEnabled(true);
         DriverStationSim.notifyNewData();
         CommandScheduler.getInstance().cancelAll();
-        CommandScheduler.getInstance().unregisterAllSubsystems();
         spindexer = new SubsystemBase() {};
         kicker = new SubsystemBase() {};
         spindexer.setDefaultCommand(Commands.run(() -> spindexerOut = 0.0, spindexer));
@@ -185,7 +184,7 @@ class FeedSequenceTest {
     @AfterEach
     void tearDown() {
         CommandScheduler.getInstance().cancelAll();
-        CommandScheduler.getInstance().unregisterAllSubsystems();
+        CommandScheduler.getInstance().unregisterSubsystem(spindexer, kicker);
         DriverStationSim.setEnabled(false);
         DriverStationSim.notifyNewData();
     }

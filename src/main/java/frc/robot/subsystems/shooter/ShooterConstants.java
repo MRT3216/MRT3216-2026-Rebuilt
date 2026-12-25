@@ -58,7 +58,7 @@ public final class ShooterConstants {
 
     /**
      * Feed gating (see {@code FeedGate}). A burst starts once the turret is within 2 deg, the hood
-     * within 1 deg and the flywheel within 30 RPM of this shot's targets for 0.1 s (5 loops), and
+     * within 1 deg and the flywheel within 30 RPM of this shot's targets for 0.1 s (six readings in a row, 20 ms apart), and
      * keeps feeding while the turret stays within 6 deg and the hood within 3 deg.
      */
     public static final FeedGate.Tolerances kFeedTolerances =

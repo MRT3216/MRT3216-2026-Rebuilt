@@ -104,7 +104,7 @@ class PresetShotTest {
 
     @AfterAll
     static void resume() {
-        scheduler.unregisterAllSubsystems();
+        scheduler.unregisterSubsystem(kicker, spindexer);
         ManualShotPresets.setTestedForTest(ManualShotPresets.kTested);
         SimHooks.resumeTiming();
     }

@@ -128,7 +128,7 @@ class ManualShotFeedTest {
 
     @AfterAll
     static void resume() {
-        scheduler.unregisterAllSubsystems();
+        scheduler.unregisterSubsystem(kicker, spindexer);
         SimHooks.resumeTiming();
     }
 

@@ -21,6 +21,13 @@ Daniel (Dec 13). Rohpa is matching it.
 | **A** | Anubis: agitate the intake. Rohpa: unused. | Anubis only (intake pivot). |
 | **Start** (hold 1 s) | Reset gyro heading | Held, not tapped, because Start sits next to Back (arm). |
 
+**First 10 seconds after the robot code starts (Anubis):** nothing shoots and Back does not arm, with `Demo/Enabled`
+on or off. A press in that time is ignored: afterwards, let go and press Back again, then RT or RB. This also covers a
+code restart while the robot is enabled and buttons are held. An auto shot waits for it; with `Demo/Enabled` off the auto
+shot then starts by itself. The wait is there because CTRE's motor library can bring back an old motor command about 3 s
+after it starts. It covers shooting only: driving, intake (LB), agitate (A) and eject (Y) work at once, so still give the
+code 10 s before enabling.
+
 **Autos (Anubis):** while `Demo/Enabled` is on, an auto drives but does not spin up or shoot until someone
 presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
 not restart. Disarming does not stop the intake: in an auto only B, disabling, or the end of the auto does. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.

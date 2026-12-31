@@ -241,11 +241,24 @@
             "x": 1024.0,
             "y": 256.0,
             "width": 512.0,
-            "height": 384.0,
+            "height": 256.0,
             "type": "Alerts",
             "properties": {
               "topic": "/SmartDashboard/Alerts",
               "period": 0.06
+            }
+          },
+          {
+            "title": "Preset for RB (D-pad)",
+            "x": 1024.0,
+            "y": 512.0,
+            "width": 512.0,
+            "height": 128.0,
+            "type": "Large Text Display",
+            "properties": {
+              "topic": "/AdvantageKit/RealOutputs/Demo/Preset/Selected",
+              "period": 0.06,
+              "data_type": "string"
             }
           }
         ]
@@ -260,7 +273,7 @@
             "title": "1. Demo limits: leave on",
             "x": 0.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 320.0,
             "height": 128.0,
             "type": "Toggle Switch",
             "properties": {
@@ -271,9 +284,9 @@
           },
           {
             "title": "2. Allow FAST: open space only",
-            "x": 384.0,
+            "x": 320.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 320.0,
             "height": 128.0,
             "type": "Toggle Switch",
             "properties": {
@@ -283,10 +296,23 @@
             }
           },
           {
-            "title": "3. Target tag number",
-            "x": 768.0,
+            "title": "3. Allow RB shots: only if tested",
+            "x": 640.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 320.0,
+            "height": 128.0,
+            "type": "Toggle Switch",
+            "properties": {
+              "topic": "Demo/ManualShotCommissioned",
+              "period": 0.06,
+              "data_type": "boolean"
+            }
+          },
+          {
+            "title": "4. Target tag number",
+            "x": 960.0,
+            "y": 0.0,
+            "width": 256.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -297,10 +323,10 @@
             }
           },
           {
-            "title": "4. Opening above the tag, m",
-            "x": 1152.0,
+            "title": "5. Opening above the tag, m",
+            "x": 1216.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 320.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -311,7 +337,7 @@
             }
           },
           {
-            "title": "5. Target seen in the last 10 s",
+            "title": "6. Target seen in the last 10 s",
             "x": 0.0,
             "y": 128.0,
             "width": 384.0,
@@ -346,7 +372,7 @@
             }
           },
           {
-            "title": "6. Auto: pick None",
+            "title": "7. Auto: pick None",
             "x": 768.0,
             "y": 128.0,
             "width": 384.0,

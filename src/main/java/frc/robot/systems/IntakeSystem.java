@@ -363,6 +363,12 @@ public class IntakeSystem {
 
     // region Public API — common
 
+    /** Stops the rollers and the arm motor, right now. */
+    public void stopMotors() {
+        intakeRollers.stopMotor();
+        intakePivot.stopMotor();
+    }
+
     /** Convenience command to stop the rollers (persistent hold). */
     public Command stopRollers() {
         return intakeRollers.stopHold();

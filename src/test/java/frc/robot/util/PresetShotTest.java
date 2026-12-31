@@ -104,7 +104,7 @@ class PresetShotTest {
 
     @AfterAll
     static void resume() {
-        scheduler.unregisterAllSubsystems();
+        scheduler.unregisterSubsystem(kicker, spindexer);
         ManualShotPresets.setTestedForTest(ManualShotPresets.kTested);
         SimHooks.resumeTiming();
     }
@@ -152,8 +152,7 @@ class PresetShotTest {
     }
 
     private static Command manualShot() {
-        return shooter.manualShot(
-                current::turretAngle, current::hoodAngle, current::flywheelSpeed, kFeedDelaySeconds);
+        return shooter.manualShot(current, kFeedDelaySeconds);
     }
 
     /** The shot buttons, wired to the crowd shot as on the robot. */

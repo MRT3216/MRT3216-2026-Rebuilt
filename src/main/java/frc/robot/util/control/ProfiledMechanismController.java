@@ -9,12 +9,13 @@ import edu.wpi.first.math.trajectory.TrapezoidProfile;
  * <p>Each loop it steps a trapezoidal profile toward the goal, computes a feedforward from the
  * profile's velocity and acceleration, adds proportional and derivative feedback on the error to
  * the profile reference, and returns one voltage. Everything is in plain units: mechanism
- * <b>rotations</b>, rotations per second, and <b>volts</b>. Nothing here uses the REV on-board units
- * (duty cycle per rotation, per-millisecond kD) that made the 2026 gains hard to reason about.
+ * <b>rotations</b>, rotations per second, and <b>volts</b>. Nothing here uses the REV on-board
+ * units (duty cycle per rotation, per-millisecond kD) that made the 2026 gains hard to reason
+ * about.
  *
- * <p>The returned {@link Output} carries the reference and the feedforward and feedback parts so the
- * subsystem can log them. Plotting reference against measured position in AdvantageScope shows lag,
- * overshoot and feedforward error directly, which the SPARK's MAXMotion profile never exposed.
+ * <p>The returned {@link Output} carries the reference and the feedforward and feedback parts so
+ * the subsystem can log them. Plotting reference against measured position in AdvantageScope shows
+ * lag, overshoot and feedforward error directly, which the SPARK's MAXMotion profile never exposed.
  *
  * <p>Feedforward:
  *
@@ -25,7 +26,7 @@ import edu.wpi.first.math.trajectory.TrapezoidProfile;
  * The kV and kA part is the voltage that moves the motor from this loop's reference velocity to the
  * next one, using the exact discrete motor model (about kV * v + kA * a for slow changes).
  *
- * When the profile has finished but the mechanism is still more than {@code staticDeadband} away
+ * <p>When the profile has finished but the mechanism is still more than {@code staticDeadband} away
  * from the reference, kS is applied in the direction of the error instead. Without that, friction
  * stops a turret a few degrees short (REV applies kS only along the desired velocity, which is zero
  * at rest).
@@ -128,9 +129,9 @@ public final class ProfiledMechanismController {
 
     private static final double kVelocityEpsilon = 1e-6;
 
-    private final Gains gains;
+    private Gains gains;
     private final Limits limits;
-    private final TrapezoidProfile profile;
+    private TrapezoidProfile profile;
     private double maxVolts;
 
     private TrapezoidProfile.State reference = new TrapezoidProfile.State();
@@ -168,6 +169,34 @@ public final class ProfiledMechanismController {
             throw new IllegalArgumentException("volts must be finite and > 0");
         }
         maxVolts = Math.min(volts, limits.maxVolts());
+    }
+
+    /**
+     * Replace the gains, for live tuning. Takes effect on the next loop; the profile carries on from
+     * where it is.
+     *
+     * @param newGains the gains to use from now on
+     */
+    public void setGains(Gains newGains) {
+        gains = newGains;
+    }
+
+    /**
+     * Change the profile's speed and acceleration, for live tuning. Values above the configured
+     * {@link Limits} are capped to them.
+     *
+     * @param maxVelocity cruise velocity (rot/s), must be positive
+     * @param maxAcceleration acceleration (rot/s^2), must be positive
+     */
+    public void setProfileLimits(double maxVelocity, double maxAcceleration) {
+        if (!allFinite(maxVelocity, maxAcceleration) || maxVelocity <= 0 || maxAcceleration <= 0) {
+            throw new IllegalArgumentException("profile limits must be finite and > 0");
+        }
+        profile =
+                new TrapezoidProfile(
+                        new TrapezoidProfile.Constraints(
+                                Math.min(maxVelocity, limits.maxVelocity()),
+                                Math.min(maxAcceleration, limits.maxAcceleration())));
     }
 
     /** Returns the output clamp currently in force (V). */
@@ -218,24 +247,20 @@ public final class ProfiledMechanismController {
             return new Output(0.0, Double.NaN, Double.NaN, 0.0, 0.0, 0.0, 0.0, false);
         }
 
-        double clampedGoal =
-                MathUtil.clamp(goalPosition, limits.minPosition(), limits.maxPosition());
+        double clampedGoal = MathUtil.clamp(goalPosition, limits.minPosition(), limits.maxPosition());
         double clampedGoalVelocity =
                 clampedGoal == goalPosition
                         ? MathUtil.clamp(goalVelocity, -limits.maxVelocity(), limits.maxVelocity())
                         : 0.0;
 
-        if (!initialized
-                || Math.abs(reference.position - measuredPosition) > limits.resyncError()) {
+        if (!initialized || Math.abs(reference.position - measuredPosition) > limits.resyncError()) {
             reset(measuredPosition, measuredVelocity);
         }
 
         TrapezoidProfile.State previous = reference;
         TrapezoidProfile.State next =
                 profile.calculate(
-                        dtSeconds,
-                        previous,
-                        new TrapezoidProfile.State(clampedGoal, clampedGoalVelocity));
+                        dtSeconds, previous, new TrapezoidProfile.State(clampedGoal, clampedGoalVelocity));
         double acceleration = (next.velocity - previous.velocity) / dtSeconds;
         reference = next;
 
@@ -252,8 +277,7 @@ public final class ProfiledMechanismController {
         double feedforward =
                 gains.kS() * staticDirection
                         + velocityFeedforward(previous.velocity, next.velocity, dtSeconds)
-                        + gains.kG()
-                                * Math.cos(2.0 * Math.PI * (measuredPosition + limits.gravityZero()));
+                        + gains.kG() * Math.cos(2.0 * Math.PI * (measuredPosition + limits.gravityZero()));
         // The measurement is from the start of this loop, so compare it with where the profile was then
         // (previous), not where it should be 20 ms from now; that would push early and overshoot.
         double feedback =
@@ -273,8 +297,7 @@ public final class ProfiledMechanismController {
         boolean profileDone =
                 Math.abs(next.position - clampedGoal) < 1e-9
                         && Math.abs(next.velocity - clampedGoalVelocity) < 1e-9;
-        boolean atGoal =
-                profileDone && Math.abs(clampedGoal - measuredPosition) <= limits.tolerance();
+        boolean atGoal = profileDone && Math.abs(clampedGoal - measuredPosition) <= limits.tolerance();
 
         return new Output(
                 volts,

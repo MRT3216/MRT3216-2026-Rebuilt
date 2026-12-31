@@ -55,6 +55,7 @@ No operator controller is required.
 | Y (press) | Toggle shoot mode: FULL ↔ FULL_STATIC |
 | Right Bumper (press) | +50 RPM fudge |
 | Left Bumper (press) | −50 RPM fudge |
+| Back (hold) | **Turret test** — measure, set moves, suggested gains; letting go stops it (`TurretProfiling.md`) |
 | Start | Reset gyro heading to 0° |
 
 ---

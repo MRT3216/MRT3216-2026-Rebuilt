@@ -34,6 +34,13 @@ public final class Constants {
     public static boolean tuningMode = false;
 
     /**
+     * When false, the simulated robot has four cameras that never see anything instead of the
+     * PhotonVision simulator. A test that runs the whole robot turns it off: PhotonVision's native
+     * library needs a newer C++ runtime than the build container has. No effect on a real robot.
+     */
+    public static boolean simulateCameras = true;
+
+    /**
      * Use {@link #getMode()} to determine the runtime mode (REAL, SIM, REPLAY). Extra telemetry and
      * interactive test bindings are enabled at runtime (for example from {@code Robot.testInit()})
      * instead of via a compile-time boolean.

@@ -32,6 +32,17 @@ code 10 s before enabling.
 presses Back, and enabling always starts disarmed. Disarming mid-shot stops the shooter, and that shot does
 not restart. Disarming does not stop the intake: in an auto only B, disabling, or the end of the auto does. Autos aim at the field hub, not the demo tag. With `Demo/Enabled` off they shoot as in a match.
 
+## Dashboard (Anubis)
+
+In Elastic, download the **elastic-demo-layout** layout from the robot. It leaves out the clock, hub
+shifts, alliance and field map. Go down the **Demo setup** tab first (demo limits on, RB shots, target tag
+number, auto set to None), then drive on **Demo**. The robot starts with an auto selected, so pick None every
+time it restarts. For matches and tuning, use **elastic-layout**, and turn demo limits off for a real match.
+
+**RB is locked until you allow it.** Step 3 on **Demo setup** is the `Demo/ManualShotCommissioned` switch. Even
+with it on, RB shoots only a preset that is in the tested list, which is empty until the block test. **Demo**
+shows which preset RB will use (D-pad).
+
 ## Rumble (same on both)
 
 - Short buzz: demo tag first seen.

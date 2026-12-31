@@ -8,7 +8,6 @@
 package frc.robot;
 
 import static edu.wpi.first.units.Units.Degrees;
-import static edu.wpi.first.units.Units.RPM;
 import static frc.robot.subsystems.shooter.ShooterConstants.kRPMFudgeRPM;
 
 import com.pathplanner.lib.auto.AutoBuilder;
@@ -63,6 +62,7 @@ import frc.robot.util.ManualShotPresets;
 import frc.robot.util.PresetShot;
 import frc.robot.util.RobotMapValidator;
 import frc.robot.util.RumbleFeedback;
+import frc.robot.util.control.TurretTuningTest;
 import frc.robot.util.shooter.ShootingLookupTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
@@ -182,16 +182,23 @@ public class RobotContainer {
                     // camera); 4 cameras blow the budget. Two cameras still give full
                     // 360° pose-estimation coverage for testing.
                     vision =
-                            new Vision(
-                                    drive::addVisionMeasurement,
-                                    new VisionIOPhotonVisionSim(
-                                            VisionConstants.cameraFrontName,
-                                            VisionConstants.robotToCameraFront,
-                                            drive::getPose),
-                                    new VisionIOPhotonVisionSim(
-                                            VisionConstants.cameraBackName,
-                                            VisionConstants.robotToCameraBack,
-                                            drive::getPose));
+                            Constants.simulateCameras
+                                    ? new Vision(
+                                            drive::addVisionMeasurement,
+                                            new VisionIOPhotonVisionSim(
+                                                    VisionConstants.cameraFrontName,
+                                                    VisionConstants.robotToCameraFront,
+                                                    drive::getPose),
+                                            new VisionIOPhotonVisionSim(
+                                                    VisionConstants.cameraBackName,
+                                                    VisionConstants.robotToCameraBack,
+                                                    drive::getPose))
+                                    : new Vision(
+                                            drive::addVisionMeasurement,
+                                            new VisionIO() {},
+                                            new VisionIO() {},
+                                            new VisionIO() {},
+                                            new VisionIO() {});
 
                     break;
                 }
@@ -359,10 +366,9 @@ public class RobotContainer {
             configureRealButtonBindings();
         }
 
-        // Reset gyro to 0° when the Start button is pressed (available in both REAL and
-        // SIM). Use the controller "start()" binding here intentionally — if you prefer
-        // Back change the binding to driverController.back().
-        driverController.start().onTrue(resetGyroZeroCommand());
+        // Reset gyro to 0° when Start is held for 1 s (available in both REAL and
+        // SIM). Held, not tapped, because Start sits next to Back (arm).
+        driverController.start().debounce(1.0).onTrue(resetGyroZeroCommand());
 
         // Automatic feed sweep: once balls start feeding to the shooter with the intake down, the arm
         // rises slowly to stowed (pausing whenever feeding pauses) to push the last balls into the
@@ -462,7 +468,7 @@ public class RobotContainer {
                                         && RobotController.getBatteryVoltage()
                                                 <= Constants.RobotSafetyConstants.kLowBatteryVoltage,
                                 manualShot.getAsBoolean(),
-                                tagShot.getAsBoolean(),
+                                shotControls.isAimActive(),
                                 DemoMode.isEnabled(),
                                 DemoMode.isShooterArmed(),
                                 tagTarget.seenWithin(0.5)));
@@ -471,17 +477,13 @@ public class RobotContainer {
         // when armed and the held tag has not been seen for 2 s (the target point is going stale).
         new Trigger(() -> tagTarget.seenWithin(0.5))
                 .and(RobotModeTriggers.teleop())
-                .onTrue(
-                        Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
+                .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.TAG_SEEN, 0.2)));
         tagShot.onTrue(
-                Commands.runOnce(
-                        () -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
+                Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.AIMING, 0.15, 0.1, 0.15)));
         new Trigger(
                         () ->
                                 DemoMode.staleTagWarning(
-                                        DemoMode.isShooterArmed(),
-                                        tagTarget.hasTarget(),
-                                        tagTarget.seenWithin(2.0)))
+                                        DemoMode.isShooterArmed(), tagTarget.hasTarget(), tagTarget.seenWithin(2.0)))
                 .and(RobotModeTriggers.teleop())
                 .onTrue(Commands.runOnce(() -> rumble.request(RumbleFeedback.Priority.WARNING, 0.8)));
 
@@ -544,8 +546,7 @@ public class RobotContainer {
         // Pulse rumble once per second in the last 5s of each hub shift —
         // mirrors 6328's end-of-shift warning. remainingTime() counts down
         // within the current shift window (25-30s each), so each pulse fires
-        // once per shift boundary. Both controllers rumble so driver and
-        // the driver has situational awareness of shift transitions.
+        // once per shift boundary, so the driver notices shift transitions.
         for (int i = 1; i <= 5; i++) {
             final double seconds = i;
             new Trigger(() -> HubShiftUtil.getShiftedShiftInfo().remainingTime() < seconds)
@@ -568,8 +569,8 @@ public class RobotContainer {
      *
      * <p><b>Driver:</b> RT = hybrid aim hub (no feed), LT = intake, D-pad Down = turret snap to max
      * travel (130°), D-pad Up/Left/Right/diagonals = turret snap angles, A = agitate, B = clear
-     * shooter, X = test shoot, Y = toggle shoot mode, RB = +50 RPM fudge, LB = −50 RPM fudge. LED
-     * bindings are disabled in tuning mode to save loop time.
+     * shooter, X = test shoot, Back (hold) = turret tuning test, Y = toggle shoot mode, RB = +50 RPM
+     * fudge, LB = −50 RPM fudge. LED bindings are disabled in tuning mode to save loop time.
      */
     private void configureTestButtonBindings() {
         // ── Driver: aiming ──────────────────────────────────────────────
@@ -605,14 +606,25 @@ public class RobotContainer {
         driverController.povUpLeft().whileTrue(turretSubsystem.setAngle(Degrees.of(45)));
         driverController.povUpRight().whileTrue(turretSubsystem.setAngle(Degrees.of(-45)));
 
+        // ── Driver: turret tuning test ──────────────────────────────────
+        // Hold Back to measure the turret and run the set moves; letting go stops it and
+        // leaves the turret where it is until the next turret button. The dashboard
+        // picks which parts to run. See docs/TurretProfiling.md.
+        LoggedDashboardChooser<TurretTuningTest.Mode> turretTest =
+                new LoggedDashboardChooser<>("Turret Test");
+        turretTest.addDefaultOption("Measure, then set moves", TurretTuningTest.Mode.MEASURE_AND_MOVES);
+        turretTest.addOption("Measure only", TurretTuningTest.Mode.MEASURE);
+        turretTest.addOption("Set moves only", TurretTuningTest.Mode.MOVES);
+        driverController
+                .back()
+                .whileTrue(turretSubsystem.tuningTest(turretTest::get))
+                .onFalse(turretSubsystem.stayStopped());
+
         // ── Driver: ball-handling & shooter overrides ────────────────────
 
         // A button: agitate (re-deploy arm + jog rollers) to dislodge stuck balls.
         // On release, reset state and redeploy so intake resumes immediately.
-        driverController
-                .a()
-                .whileTrue(intakeSystem.runAgitate())
-                .onFalse(intakeSystem.runDeploy());
+        driverController.a().whileTrue(intakeSystem.runAgitate()).onFalse(intakeSystem.runDeploy());
 
         // B button: clear / unjam shooter system while held.
         driverController.b().whileTrue(shooterSystem.clearShooterSystem());

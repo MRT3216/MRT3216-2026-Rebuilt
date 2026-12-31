@@ -263,10 +263,10 @@
             }
           },
           {
-            "title": "Demo shooter lock",
+            "title": "Demo limits (match: off)",
             "x": 1152.0,
             "y": 512.0,
-            "width": 192.0,
+            "width": 256.0,
             "height": 128.0,
             "type": "Toggle Switch",
             "properties": {
@@ -276,10 +276,10 @@
             }
           },
           {
-            "title": "Demo: allow FAST",
-            "x": 1344.0,
+            "title": "Allow FAST",
+            "x": 1408.0,
             "y": 512.0,
-            "width": 192.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Toggle Switch",
             "properties": {
@@ -844,14 +844,14 @@
             }
           },
           {
-            "title": "Intake angle known",
+            "title": "Intake encoder good",
             "x": 1280.0,
             "y": 128.0,
             "width": 256.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
-              "topic": "/AdvantageKit/RealOutputs/Intake/Pivot/Profiled/PositionTrusted",
+              "topic": "/AdvantageKit/Intake/Pivot/AbsoluteValid",
               "period": 0.06,
               "data_type": "boolean",
               "true_color": 4283215696,
@@ -861,7 +861,7 @@
             }
           },
           {
-            "title": "roboRIO CAN bus load",
+            "title": "roboRIO CAN bus load, %",
             "x": 0.0,
             "y": 256.0,
             "width": 384.0,
@@ -872,14 +872,14 @@
               "period": 0.06,
               "data_type": "double",
               "min_value": 0.0,
-              "max_value": 1.0,
+              "max_value": 100.0,
               "divisions": 5,
               "inverted": false,
               "orientation": "horizontal"
             }
           },
           {
-            "title": "CANivore bus load",
+            "title": "CANivore bus load, %",
             "x": 384.0,
             "y": 256.0,
             "width": 384.0,
@@ -890,7 +890,7 @@
               "period": 0.06,
               "data_type": "double",
               "min_value": 0.0,
-              "max_value": 1.0,
+              "max_value": 100.0,
               "divisions": 5,
               "inverted": false,
               "orientation": "horizontal"

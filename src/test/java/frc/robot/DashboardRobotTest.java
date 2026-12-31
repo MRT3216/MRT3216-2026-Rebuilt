@@ -1,5 +1,6 @@
 package frc.robot;
 
+import static edu.wpi.first.units.Units.Degrees;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,10 +38,13 @@ import org.photonvision.PhotonCamera;
 class DashboardRobotTest {
     private static final String kOutputs = "/RealOutputs/";
     private static final String kVolts = kOutputs + "Shooter/Turret/Profiled/AppliedVolts";
+    private static final String kDegrees = kOutputs + "Shooter/Turret/PositionDegrees";
     private static final String kStatus = kOutputs + "Shooter/Turret/Test/Status";
 
     private volatile Map<String, LogTable.LogValue> log = Map.of();
-    private double mostTurretVolts = 0.0;
+    private volatile double mostTurretVolts = 0.0;
+    private volatile double lowestTurretDegrees = Double.POSITIVE_INFINITY;
+    private volatile double highestTurretDegrees = Double.NEGATIVE_INFINITY;
     private XboxControllerSim driver;
 
     private void run(double seconds) throws InterruptedException {
@@ -48,12 +52,22 @@ class DashboardRobotTest {
             driver.notifyNewData();
             DriverStationSim.notifyNewData();
             SimHooks.stepTiming(0.02);
-            LogTable.LogValue volts = log.get(kVolts);
-            if (volts != null) {
-                mostTurretVolts = Math.max(mostTurretVolts, Math.abs(volts.getDouble()));
-            }
         }
         Thread.sleep(100); // the logger sends from its own thread
+    }
+
+    /** Sees every robot loop, so a short voltage spike or a brief trip past a limit is not missed. */
+    private void receive(LogTable table) {
+        log = Map.copyOf(table.getAll(false));
+        LogTable.LogValue volts = log.get(kVolts);
+        if (volts != null) {
+            mostTurretVolts = Math.max(mostTurretVolts, Math.abs(volts.getDouble()));
+        }
+        LogTable.LogValue degrees = log.get(kDegrees);
+        if (degrees != null) {
+            lowestTurretDegrees = Math.min(lowestTurretDegrees, degrees.getDouble());
+            highestTurretDegrees = Math.max(highestTurretDegrees, degrees.getDouble());
+        }
     }
 
     private double number(String key) {
@@ -117,7 +131,7 @@ class DashboardRobotTest {
         driver = new XboxControllerSim(0);
         Constants.tuningMode = true;
         Constants.simulateCameras = false;
-        Logger.addDataReceiver(table -> log = Map.copyOf(table.getAll(false)));
+        Logger.addDataReceiver(this::receive);
         Robot robot = new Robot();
         Thread loop = new Thread(robot::startCompetition, "robot");
         loop.setDaemon(true);
@@ -154,6 +168,9 @@ class DashboardRobotTest {
         assertTrue(text(kOutputs + "Tuning/Hood/InUse").contains("kP 280 "));
 
         // Turret test: runs while Back is held, inside its voltage limit.
+        // The angle range starts here because the very first loop logs the encoder before it is seeded.
+        lowestTurretDegrees = Double.POSITIVE_INFINITY;
+        highestTurretDegrees = Double.NEGATIVE_INFINITY;
         mostTurretVolts = 0.0;
         driver.setBackButton(true);
         run(2.6);
@@ -164,12 +181,12 @@ class DashboardRobotTest {
         // Letting go stops the motor at once, and the turret stays where it is.
         driver.setBackButton(false);
         run(0.3);
-        double stoppedAt = number(kOutputs + "Shooter/Turret/PositionDegrees");
+        double stoppedAt = number(kDegrees);
         mostTurretVolts = 0.0;
         run(1.0);
         assertTrue(text(kStatus).startsWith("Stopped early"), text(kStatus));
         assertEquals(0.0, mostTurretVolts);
-        assertEquals(stoppedAt, number(kOutputs + "Shooter/Turret/PositionDegrees"), 0.5);
+        assertEquals(stoppedAt, number(kDegrees), 0.5);
 
         // Held to the end it finishes, scores the moves, and stays inside the travel limits.
         driver.setBackButton(true);
@@ -177,6 +194,11 @@ class DashboardRobotTest {
         assertEquals("Done", text(kStatus));
         assertTrue(!text(kOutputs + "Shooter/Turret/Test/Moves/Advice").equals("-"));
         assertTrue(mostTurretVolts <= TurretConstants.kTestVolts, "volts " + mostTurretVolts);
+
+        double lowLimit = TurretConstants.kSoftLimitMin.in(Degrees);
+        double highLimit = TurretConstants.kSoftLimitMax.in(Degrees);
+        assertTrue(lowestTurretDegrees >= lowLimit, "lowest angle " + lowestTurretDegrees);
+        assertTrue(highestTurretDegrees <= highLimit, "highest angle " + highestTurretDegrees);
 
         // Measuring again with other gains typed in must not put them on the old score.
         String scored = text(kOutputs + "Shooter/Turret/Test/LastMoves");

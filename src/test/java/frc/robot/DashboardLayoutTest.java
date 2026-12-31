@@ -42,6 +42,20 @@ class DashboardLayoutTest {
         }
     }
 
+    /** The robot logs bus load as 0 to 100, not 0 to 1. */
+    @ParameterizedTest
+    @ValueSource(strings = {DashboardLayout.MATCH, DashboardLayout.DEMO})
+    void canBusLoadIsOnAPercentScale(String file) throws IOException {
+        List<Tile> bars =
+                DashboardLayout.tiles(file).stream()
+                        .filter(tile -> tile.topic().endsWith("/Utilization"))
+                        .toList();
+        assertEquals(2, bars.size());
+        for (Tile bar : bars) {
+            assertEquals(100.0, bar.max(), bar.name());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {DashboardLayout.MATCH, DashboardLayout.DEMO})
     void tilesFitTheScreenAndDoNotOverlap(String file) throws IOException {

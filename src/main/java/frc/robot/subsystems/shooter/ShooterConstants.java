@@ -139,7 +139,9 @@ public final class ShooterConstants {
 
         public static final LoggedTunableNumber kTunableFlywheelRPM =
                 new LoggedTunableNumber(
-                        "Shooter/FlywheelRPM", kFlywheelDefaultVelocity.in(RPM), Constants.tuningMode);
+                        "Shooter/FlywheelRPM",
+                        Math.rint(kFlywheelDefaultVelocity.in(RPM)), // 3000, not 3000.0000000000005
+                        Constants.tuningMode);
     }
 
     // -------------------------------------------------------------------------
@@ -499,6 +501,9 @@ public final class ShooterConstants {
 
         /** Output cap. Starts at 2 V for the first bench test; raise once the motion is verified. */
         public static final double kProfiledMaxVolts = 2.0;
+
+        /** Largest voltage the tuning test uses while measuring. About 180 deg/s on this turret. */
+        public static final double kTestVolts = 2.0;
 
         /** Error below which kS is not applied at rest (stops hunting around the target). */
         public static final Angle kProfiledStaticDeadband = Degrees.of(0.5);

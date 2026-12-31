@@ -104,6 +104,7 @@ test {
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
     // A Spark motor controller can be created only once per Java process, so each test class that
     // builds the real shooter subsystems needs a process of its own.
+    // DashboardRobotTest also boots the whole robot in tuning mode, whose static settings must not leak.
     forkEvery = 1
 }
 
